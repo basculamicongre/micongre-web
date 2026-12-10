@@ -1,4 +1,5 @@
 import { and, asc, eq, gte, inArray, isNull, lte, notInArray } from "drizzle-orm";
+import { parseZoomLink } from "@/lib/zoom/link";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db/client";
 import {
@@ -215,7 +216,8 @@ export async function GET() {
 			if (isRegularPioneer) add("pioneers", "Grupo de precursores regulares", cong.linkPioneersUrl, cong.linkPioneersColor);
 			if (isMinisterialServant) add("ministerial", "Grupo de siervos ministeriales", cong.linkMinisterialUrl, cong.linkMinisterialColor);
 			if (isCommittee) add("committee", "Grupo del comité de la congregación", cong.linkCommitteeUrl, cong.linkCommitteeColor);
-			if (clean(cong.zoomUrl)) links.push({ kind: "zoom", label: "Zoom", url: clean(cong.zoomUrl), color: "#2D8CFF" });
+			// Zoom: con `?passcode=` el enlace va sin él y el código aparte (para copiarlo; la app Android abre Zoom ya con él).
+			if (clean(cong.zoomUrl)) links.push({ kind: "zoom", label: "Zoom", color: "#2D8CFF", ...parseZoomLink(clean(cong.zoomUrl)) });
 		}
 
 		// canReport: los estudiantes todavía no informan (la app puede ocultar «Mi informe»).

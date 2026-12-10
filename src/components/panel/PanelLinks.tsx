@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { Tooltip } from "@/components/ui/Tooltip";
 
 export interface PanelLink {
@@ -7,6 +8,9 @@ export interface PanelLink {
 	label: string;
 	url: string;
 	color: string;
+	/** Zoom: código de acceso que no va en el enlace; al tocar el botón se copia para solo pegarlo. */
+	passcode?: string;
+	appUrl?: string;
 }
 
 export function WhatsAppGlyph({ size = 24 }: { size?: number }) {
@@ -36,9 +40,21 @@ function ZoomGlyph() {
 
 /** Botones redondos de acceso rápido (grupos de mensajería y Zoom) al final de Mi Panel. */
 export function PanelLinks({ links }: { links: PanelLink[] }) {
+	const [copied, setCopied] = useState<string | null>(null);
+	useEffect(() => {
+		if (!copied) return;
+		const t = setTimeout(() => setCopied(null), 8000);
+		return () => clearTimeout(t);
+	}, [copied]);
 	if (links.length === 0) return null;
 	return (
 		<div className="flex flex-wrap items-center justify-center gap-4 pb-2 pt-2" data-count={links.length}>
+			{copied && (
+				<div role="status" className="fixed inset-x-4 bottom-24 z-50 mx-auto max-w-sm rounded-2xl bg-ink px-4 py-3 text-center text-sm text-surface shadow-lg">
+					Código de acceso copiado: <span className="font-semibold">{copied}</span>
+					<span className="block text-xs opacity-80">Pégalo cuando Zoom lo pida.</span>
+				</div>
+			)}
 			{links.map((l) => (
 				<Tooltip key={l.kind} content={l.label}>
 					<a
@@ -46,6 +62,13 @@ export function PanelLinks({ links }: { links: PanelLink[] }) {
 						target="_blank"
 						rel="noopener noreferrer"
 						aria-label={l.label}
+						onClick={() => {
+							// El enlace se abre igual (va sin el código); el código queda en el portapapeles.
+							if (l.passcode) {
+								navigator.clipboard?.writeText(l.passcode).catch(() => {});
+								setCopied(l.passcode);
+							}
+						}}
 						className="flex h-12 w-12 items-center justify-center rounded-full text-white shadow-sm transition-transform hover:scale-105 active:scale-95"
 						style={{ background: l.color }}
 					>

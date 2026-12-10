@@ -518,7 +518,7 @@ export function CongregationSettingsForm({ isAdmin = false }: { isAdmin?: boolea
 										/>
 									</div>
 								))}
-								<Input label="Zoom" placeholder="https://zoom.us/j/..." value={form.zoomUrl} onChange={(e) => set("zoomUrl", e.target.value)} />
+								<Input label="Zoom" placeholder="https://zoom.us/j/...?pwd=… o ?passcode=…" title="Con ?pwd= entra sin pedir el código. Si Zoom no deja ponerlo en el enlace, agrega ?passcode=CÓDIGO: al tocar el botón se copia para solo pegarlo." value={form.zoomUrl} onChange={(e) => set("zoomUrl", e.target.value)} />
 							</div>
 							<p className="mt-3 text-xs text-ink-soft">
 								Los botones aparecen al final de Mi Panel solo si hay un enlace configurado; abren en otra pestaña.
