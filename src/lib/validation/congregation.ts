@@ -55,6 +55,7 @@ export const updateCongregationSchema = z.object({
 	animationsEnabled: z.boolean().optional(),
 	mapsVisibleToAll: z.boolean().optional(),
 	visitRequestsByGroupOverseer: z.boolean().optional(),
+	preachingNotificationsEnabled: z.boolean().optional(),
 	reminderHour: z.number().int().min(0).max(23).optional().nullable(),
 	linkCongregationUrl: linkUrl,
 	linkCongregationColor: linkColor,

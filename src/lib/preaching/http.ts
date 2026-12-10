@@ -5,6 +5,7 @@ import { PreachingFailure, type PreachingError, type SessionInput } from "./serv
 
 const STATUS: Record<PreachingError, number> = {
 	not_found: 404,
+	notifications_disabled: 409,
 	invalid_date: 400,
 	invalid_time: 400,
 	no_territories: 400,
