@@ -431,13 +431,36 @@ function PartRow({
 	);
 }
 
-function SongCard({ text, timerKey }: { text: string; timerKey?: string }) {
-	// La canción que está sonando (con el cronómetro andando) se resalta igual que una parte.
+/** Oración que va con una canción (la inicial con la primera, la final con la última): con su nombre si hay asignado. */
+interface SongPrayer {
+	label: string;
+	name?: string | null;
+	timerKey: string;
+}
+
+function SongCard({ text, timerKey, prayer }: { text: string; timerKey?: string; prayer?: SongPrayer | null }) {
+	// La canción (o su oración) que está en curso con el cronómetro andando se resalta igual que una parte.
 	const now = useTimer().runningKey;
-	const current = !!timerKey && now === timerKey;
+	const current = (!!timerKey && now === timerKey) || (!!prayer && now === prayer.timerKey);
 	return (
-		<div className={`rounded-[20px] px-4 py-3.5 text-[15px] font-semibold text-ink ${current ? "border-2 border-accent bg-accent/10" : "bg-surface"}`}>
-			{text}
+		<div className={`rounded-[20px] px-4 py-3.5 text-[15px] text-ink ${current ? "border-2 border-accent bg-accent/10" : "bg-surface"}`}>
+			<p className="font-semibold">{text}</p>
+			{timerKey && <TimerLine timerKey={timerKey} className="mt-1.5" />}
+			{prayer && (
+				<>
+					<p className="mt-2 text-sm">
+						{prayer.name?.trim() ? (
+							<>
+								<span className="text-ink-soft">{prayer.label}: </span>
+								<span className="font-semibold">{prayer.name}</span>
+							</>
+						) : (
+							<span className="font-semibold">{prayer.label}</span>
+						)}
+					</p>
+					<TimerLine timerKey={prayer.timerKey} className="mt-1.5" />
+				</>
+			)}
 		</div>
 	);
 }
@@ -549,15 +572,17 @@ function MidweekView({ detail: d, ops }: { detail: MidweekDetail; ops: Operation
 			{co && <CoVisitNote co={co} midweek />}
 			<div className="rounded-[20px] bg-surface py-1">
 				<Line label="Presidente" value={m.chairmanName} />
-				{/* Las oraciones solo se muestran si ya hay alguien asignado. */}
-				{!d.skipOpeningPrayer && m.openingPrayerName?.trim() && <Line label="Oración inicial" value={m.openingPrayerName} />}
-				{!d.skipOpeningPrayer && <TimerLine timerKey="prayer:opening" className="px-4 pb-2" />}
-				{finalPrayer?.trim() && <Line label="Oración final" value={finalPrayer} />}
-				<TimerLine timerKey="prayer:closing" className="px-4 pb-2" />
 			</div>
 
 			{/* Cada canción va en su lugar del programa: inicial antes de Tesoros, intermedia en Nuestra vida cristiana y final al cierre. */}
-			{m.openingSongNumber != null && <SongCard text={songText(m.openingSongNumber, m.openingSongTitle)} timerKey="song:opening" />}
+			{/* Las oraciones van con su canción: la inicial con la primera y la final con la última, con nombre si hay asignado. */}
+			{m.openingSongNumber != null && (
+				<SongCard
+					text={songText(m.openingSongNumber, m.openingSongTitle)}
+					timerKey="song:opening"
+					prayer={d.skipOpeningPrayer ? null : { label: "Oración inicial", name: m.openingPrayerName, timerKey: "prayer:opening" }}
+				/>
+			)}
 			{/* Las palabras del presidente solo salen con el cronómetro andando (para ver su hora). */}
 			{showWords && (
 				<div className="rounded-[20px] bg-surface">
@@ -637,7 +662,13 @@ function MidweekView({ detail: d, ops }: { detail: MidweekDetail; ops: Operation
 				</div>
 			)}
 			{/* Semana de la visita: la canción final es la del discurso de servicio del superintendente. */}
-			{closingSong != null && <SongCard text={songText(closingSong, coSong != null ? null : m.closingSongTitle)} timerKey="song:closing" />}
+			{closingSong != null && (
+				<SongCard
+					text={songText(closingSong, coSong != null ? null : m.closingSongTitle)}
+					timerKey="song:closing"
+					prayer={{ label: "Oración final", name: finalPrayer, timerKey: "prayer:closing" }}
+				/>
+			)}
 			<OperationalSection items={ops} />
 		</div>
 	);
@@ -683,10 +714,26 @@ function WeekendView({ detail: wd, ops }: { detail: WeekendDetail; ops: Operatio
 			<TimerLine timerKey="talk" className="px-4 py-2.5" />
 		</Section>
 	);
-	const talkSong = m.talkSongNumber != null && <SongCard key="talk-song" text={songText(m.talkSongNumber, m.talkSongTitle)} timerKey="song:talk" />;
+	// La oración inicial va con la primera canción y la final (con su asignado) con la última: normal, la del discurso abre y
+	// la de La Atalaya al terminar cierra; con La Atalaya primero, al revés.
+	const openingPrayer: SongPrayer = { label: "Oración inicial", timerKey: "prayer:opening" };
+	const closingPrayer: SongPrayer = { label: "Oración final", name: m.prayerName, timerKey: "prayer:closing" };
+	const talkSong = m.talkSongNumber != null && (
+		<SongCard
+			key="talk-song"
+			text={songText(m.talkSongNumber, m.talkSongTitle)}
+			timerKey="song:talk"
+			prayer={m.watchtowerFirst ? closingPrayer : openingPrayer}
+		/>
+	);
 	const watchtowerPart = [
 		m.watchtowerSongNumber != null && (
-			<SongCard key="wt-song" text={songText(m.watchtowerSongNumber, m.watchtowerSongTitle)} timerKey="song:watchtower" />
+			<SongCard
+				key="wt-song"
+				text={songText(m.watchtowerSongNumber, m.watchtowerSongTitle)}
+				timerKey="song:watchtower"
+				prayer={m.watchtowerFirst ? openingPrayer : null}
+			/>
 		),
 		<Section key="wt" title="La Atalaya" icon="watchtower" bar="bg-meeting-watchtower text-white" soft="bg-meeting-watchtower-soft">
 			{m.watchtowerTitle?.trim() && <Line label="Estudio" value={m.watchtowerTitle} href={m.watchtowerLink} />}
@@ -703,7 +750,14 @@ function WeekendView({ detail: wd, ops }: { detail: WeekendDetail; ops: Operatio
 				<TimerLine timerKey="co:final" className="px-4 py-2.5" />
 			</Section>
 		),
-		m.closingSongNumber != null && <SongCard key="closing" text={songText(m.closingSongNumber, m.closingSongTitle)} timerKey="song:closing" />,
+		m.closingSongNumber != null && (
+			<SongCard
+				key="closing"
+				text={songText(m.closingSongNumber, m.closingSongTitle)}
+				timerKey="song:closing"
+				prayer={m.watchtowerFirst ? null : closingPrayer}
+			/>
+		),
 	];
 
 	return (
@@ -713,9 +767,6 @@ function WeekendView({ detail: wd, ops }: { detail: WeekendDetail; ops: Operatio
 			{co && <CoVisitNote co={co} midweek={false} />}
 			<div className="rounded-[20px] bg-surface py-1">
 				<Line label="Presidente" value={m.chairmanName} />
-				{m.prayerName?.trim() && <Line label="Oración" value={m.prayerName} />}
-				<TimerLine timerKey="prayer:opening" className="px-4 pb-2" />
-				<TimerLine timerKey="prayer:closing" className="px-4 pb-2" />
 			</div>
 			{/* Normalmente se empieza con la canción y el discurso; a veces con La Atalaya y el discurso va después. */}
 			{m.watchtowerFirst ? (

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	begin,
 	canTimeMeeting,
+	changeAfter,
 	clockText,
 	diffText,
 	endOf,
@@ -31,6 +32,18 @@ const plan: TimedItem[] = [
 ];
 
 describe("cronómetro de la reunión", () => {
+	it("el cambio entre dos elementos: en curso y ya hecho", () => {
+		let run = startRun(plan, 0);
+		expect(changeAfter(run, plan, 0, 1 * min)).toBeNull(); // aún corre la canción
+		run = finish(run, plan, 7 * min);
+		expect(changeAfter(run, plan, 0, 7.5 * min)).toEqual({ live: true, ms: 0.5 * min, over: false });
+		expect(changeAfter(run, plan, 0, 9 * min)).toEqual({ live: true, ms: 2 * min, over: true });
+		run = begin(run, plan, 8.25 * min);
+		expect(changeAfter(run, plan, 0, 20 * min)).toEqual({ live: false, ms: 1.25 * min, over: true });
+		expect(changeAfter(run, plan, 1, 20 * min)).toBeNull(); // la introducción aún corre
+		expect(changeAfter(run, plan, plan.length - 1, 20 * min)).toBeNull(); // después del último no hay cambio
+	});
+
 	it("horas del plan con un minuto de cambio entre todo (canciones incluidas)", () => {
 		// canción 7 (+1) → intro 1 (+1) → discurso 10 (+1) → canción 5 (+1) → estudio
 		expect(plannedStarts(plan, 0)).toEqual([0, 8 * min, 10 * min, 21 * min, 27 * min]);

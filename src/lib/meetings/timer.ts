@@ -96,6 +96,27 @@ export function plannedStarts(plan: TimedItem[], startedAt: number): number[] {
 	});
 }
 
+/**
+ * El cambio después del elemento `i` (hasta que empieza el siguiente), para mostrarlo en el programa: `live` mientras se está en
+ * ese cambio (cuenta desde que terminó `i`), o lo que duró ya hecho; null si aún no termina `i` o es el último.
+ */
+export function changeAfter(run: TimerRun, plan: TimedItem[], i: number, now: number): { live: boolean; ms: number; over: boolean } | null {
+	if (i < 0 || i + 1 >= plan.length) return null;
+	const end = endOf(run, i);
+	if (end == null) return null;
+	const next = startOf(run, i + 1);
+	let live = false;
+	let ms: number;
+	if (next != null) ms = next - end;
+	else {
+		const p = phase(run, plan);
+		if (p.kind !== "change" || p.next !== i + 1) return null;
+		live = true;
+		ms = now - end;
+	}
+	return { live, ms: Math.max(0, ms), over: ms > CHANGE_MINUTES * MINUTE_MS };
+}
+
 /** Lo que se pasó (ms) del tiempo asignado; 0 si estuvo en tiempo o si no tiene tiempo fijo. */
 export function overtimeMs(item: TimedItem, durationMs: number): number {
 	return item.minutes <= 0 ? 0 : Math.max(0, durationMs - item.minutes * MINUTE_MS);
