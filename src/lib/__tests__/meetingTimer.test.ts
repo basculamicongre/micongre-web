@@ -106,20 +106,26 @@ describe("cronómetro de la reunión", () => {
 	});
 
 	it("fin de semana en orden", () => {
-		expect(weekendTimerPlan({}).map((i) => i.key)).toEqual(["song:talk", "prayer:opening", "talk", "song:watchtower", "watchtower", "song:closing", "prayer:closing"]);
-		expect(weekendTimerPlan({ watchtowerFirst: true }).map((i) => i.key)).toEqual([
-			"song:watchtower", "prayer:opening", "watchtower", "song:closing", "talk", "song:talk", "prayer:closing",
+		expect(weekendTimerPlan({}).map((i) => i.key)).toEqual([
+			"song:talk", "prayer:opening", "intro", "talk", "song:watchtower", "watchtower", "conclusion", "song:closing", "prayer:closing",
 		]);
+		expect(weekendTimerPlan({ watchtowerFirst: true }).map((i) => i.key)).toEqual([
+			"song:watchtower", "prayer:opening", "intro", "watchtower", "song:closing", "talk", "conclusion", "song:talk", "prayer:closing",
+		]);
+		// Las palabras del presidente tienen tiempo libre.
+		expect(weekendTimerPlan({}).find((i) => i.key === "intro")!.minutes).toBe(0);
 		const normal = weekendTimerPlan({ closingSongNumber: 12, closingSongTitle: "Gran Dios" });
 		expect(normal.at(-2)!).toMatchObject({ title: "Canción 12: Gran Dios", minutes: 5 });
 		expect(normal.at(-1)!).toMatchObject({ title: "Oración", minutes: 2 });
-		// 5 + 2 + 30 + 5 + 60 + 5 + 2 = 109 minutos y 6 cambios de 1 minuto.
+		// 5 + 2 + 0 + 30 + 5 + 60 + 0 + 5 + 2 = 109 minutos y 8 cambios de 1 minuto.
 		const starts = plannedStarts(normal, 0);
-		expect(starts.at(-1)! + 2 * min).toBe(115 * min);
+		expect(starts.at(-1)! + 2 * min).toBe(117 * min);
 		expect(normal.find((i) => i.key === "watchtower")!.minutes).toBe(60);
 		const co = { overseerName: "SC", midweekTalk: { title: null, song: null }, publicTalk: { title: null, song: null }, finalTalk: { title: "Final", song: 3 } };
 		const visit = weekendTimerPlan({}, co);
-		expect(visit.map((i) => i.key)).toEqual(["song:talk", "prayer:opening", "talk", "song:watchtower", "watchtower", "co:final", "song:closing", "prayer:closing"]);
+		expect(visit.map((i) => i.key)).toEqual([
+			"song:talk", "prayer:opening", "intro", "talk", "song:watchtower", "watchtower", "co:final", "conclusion", "song:closing", "prayer:closing",
+		]);
 		expect(visit.find((i) => i.key === "watchtower")!.minutes).toBe(30);
 	});
 
@@ -144,7 +150,7 @@ describe("cronómetro de la reunión", () => {
 		// Cada paso con su minuto de cambio: 5+2+1+10+3+5+30+3+5+2 = 66 y 9 cambios.
 		expect(plannedStarts(p, 0).at(-1)! + 2 * min).toBe(75 * min);
 		// Sin oración inicial: no hay esa oración.
-		expect(midweekTimerPlan({ ...d, skipOpeningPrayer: true }, (a) => a.id).map((i) => i.key)).not.toContain("prayer:opening");
+		expect(midweekTimerPlan({ ...d, skipOpeningPrayer: true }, (a) => a.id).map((i) => i.key)).toContain("prayer:opening"); // se hace igual, sin asignado
 		// Visita: el discurso de servicio reemplaza al estudio y la canción final es la del superintendente.
 		const co = { overseerName: "SC", midweekTalk: { title: "Servicio", song: 44 }, publicTalk: { title: null, song: null }, finalTalk: { title: null, song: null } };
 		const v = midweekTimerPlan({ ...d, coVisit: co }, (a) => a.id);

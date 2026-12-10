@@ -212,10 +212,10 @@ export function midweekTimerPlan(d: TimerMidweekDetail, heading: (a: TimerMidwee
 	const living = parts.filter((a) => LIVING_SECTIONS.has(a.sectionType));
 	const cbsList = parts.filter((a) => a.sectionType === "cbs");
 	const cbs = cbsList.find((a) => a.sectionTitle === "Conductor") ?? cbsList[0];
-	const skip = !!d.skipOpeningPrayer;
+	// La oración inicial siempre se hace (la opción de la congregación solo quita a quién se asigna), así que siempre se cuenta.
 	const plan: TimedItem[] = [
 		{ key: "song:opening", title: songTitle(m.openingSongNumber, m.openingSongTitle, false), minutes: SONG_MINUTES, isSong: true },
-		...(skip ? [] : [prayer("prayer:opening")]),
+		prayer("prayer:opening"),
 		{ key: "intro", title: "Palabras de introducción", minutes: 1 },
 		...first.map(timed),
 		{ key: "song:middle", title: songTitle(m.middleSongNumber, m.middleSongTitle, false), minutes: SONG_MINUTES, isSong: true },
@@ -244,9 +244,12 @@ export function weekendTimerPlan(m: TimerWeekendMeeting, co: TimerCoVisit | null
 	const wt: TimedItem = { key: "watchtower", title: "Estudio de La Atalaya", minutes: co ? 30 : 60 };
 	const final: TimedItem | null = co ? { key: "co:final", title: co.finalTalk.title || "Discurso final", minutes: 30 } : null;
 	const closing: TimedItem = { key: "song:closing", title: songTitle(m.closingSongNumber, m.closingSongTitle, false), minutes: SONG_MINUTES, isSong: true };
+	// Palabras del presidente al empezar (después de la oración) y al terminar (antes de la última canción): tiempo libre (0 = sin meta).
+	const intro: TimedItem = { key: "intro", title: "Palabras de introducción", minutes: 0 };
+	const conclusion: TimedItem = { key: "conclusion", title: "Palabras de conclusión", minutes: 0 };
 	const list = m.watchtowerFirst
-		? [wtSong, prayer("prayer:opening"), wt, final, closing, talk, talkSong, prayer("prayer:closing")]
-		: [talkSong, prayer("prayer:opening"), talk, wtSong, wt, final, closing, prayer("prayer:closing")];
+		? [wtSong, prayer("prayer:opening"), intro, wt, final, closing, talk, conclusion, talkSong, prayer("prayer:closing")]
+		: [talkSong, prayer("prayer:opening"), intro, talk, wtSong, wt, final, conclusion, closing, prayer("prayer:closing")];
 	return list.filter((x): x is TimedItem => x != null);
 }
 
