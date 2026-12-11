@@ -19,10 +19,12 @@ import { notHiddenAdmin } from "@/lib/rbac/visibility";
 import { nicaraguaNow } from "@/lib/panel/upcoming";
 import { departureText, listDepartures, parseMapData, resolveDeparture, type Departure } from "@/lib/territories/geo";
 import { canChangeDepartureAt } from "./departureRules";
+import { preachingNotificationsEnabled } from "./notificationsSetting";
 import { assignTerritoriesToCaptain, listAssignableUsers, pruneRecurringPreaching, TerritoryFailure } from "@/lib/territories/service";
 
 export type PreachingError =
 	| "not_found"
+	| "notifications_disabled"
 	| "invalid_date"
 	| "invalid_time"
 	| "no_territories"
@@ -381,6 +383,11 @@ export async function publishNotices(db: Database, sessionId: string, actorId: s
 	const [session] = await db.select().from(preachingSessions).where(eq(preachingSessions.id, sessionId)).limit(1);
 	if (!session) throw new PreachingFailure("not_found");
 	await retract(db, session.notificationIds);
+	// Avisos apagados en Congregación: no se arma ni se manda nada (se quitan los que hubiera, para no dejar uno viejo).
+	if (!(await preachingNotificationsEnabled(db))) {
+		if (session.notificationIds) await db.update(preachingSessions).set({ notificationIds: null, notifiedAt: null }).where(eq(preachingSessions.id, sessionId));
+		return;
+	}
 
 	const [view] = (await listSessions(db)).filter((s) => s.id === sessionId);
 	const territoryText = view.territories.map((t) => (t.name ? `${t.number} — ${t.name}` : t.number)).join(", ");

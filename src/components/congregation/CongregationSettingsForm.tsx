@@ -38,6 +38,7 @@ interface CongregationResponse {
 	animationsEnabled: boolean;
 	mapsVisibleToAll: boolean;
 	visitRequestsByGroupOverseer: boolean;
+	preachingNotificationsEnabled: boolean;
 	preachingTime: string | null;
 	reminderHour: number | null;
 	linkCongregationUrl: string | null;
@@ -76,6 +77,7 @@ interface FormState {
 	animationsEnabled: boolean;
 	mapsVisibleToAll: boolean;
 	visitRequestsByGroupOverseer: boolean;
+	preachingNotificationsEnabled: boolean;
 	preachingTime: string;
 	reminderHour: string;
 	linkCongregationUrl: string;
@@ -115,6 +117,7 @@ function toFormState(data: CongregationResponse): FormState {
 		animationsEnabled: data.animationsEnabled ?? false,
 		mapsVisibleToAll: data.mapsVisibleToAll ?? false,
 		visitRequestsByGroupOverseer: data.visitRequestsByGroupOverseer ?? false,
+		preachingNotificationsEnabled: data.preachingNotificationsEnabled ?? true,
 		preachingTime: data.preachingTime ?? "",
 		reminderHour: data.reminderHour === null ? "" : String(data.reminderHour),
 		linkCongregationUrl: data.linkCongregationUrl ?? "",
@@ -199,6 +202,7 @@ export function CongregationSettingsForm({ isAdmin = false }: { isAdmin?: boolea
 				animationsEnabled: form.animationsEnabled,
 				mapsVisibleToAll: form.mapsVisibleToAll,
 				visitRequestsByGroupOverseer: form.visitRequestsByGroupOverseer,
+				preachingNotificationsEnabled: form.preachingNotificationsEnabled,
 				preachingTime: form.preachingTime || null,
 				reminderHour: form.reminderHour === "" ? null : Number(form.reminderHour),
 				linkCongregationUrl: form.linkCongregationUrl.trim() || null,
@@ -432,6 +436,23 @@ export function CongregationSettingsForm({ isAdmin = false }: { isAdmin?: boolea
 						</Card>
 					</section>
 					<section>
+						<SectionLabel>Predicación</SectionLabel>
+						<Card>
+							<label
+								className="flex min-h-11 items-center gap-3 text-sm text-ink"
+								title="Apagado, programar, cambiar o reenviar una salida de predicación no avisa a nadie (ni en Mi Panel ni con notificación)."
+							>
+								<input
+									type="checkbox"
+									className="h-5 w-5 shrink-0 accent-accent"
+									checked={form.preachingNotificationsEnabled}
+									onChange={(e) => set("preachingNotificationsEnabled", e.target.checked)}
+								/>
+								Enviar avisos de predicación
+							</label>
+						</Card>
+					</section>
+					<section>
 						<SectionLabel>Pastoreos solicitados</SectionLabel>
 						<Card>
 							<label className="flex min-h-11 items-start gap-3 text-sm text-ink">
@@ -497,7 +518,7 @@ export function CongregationSettingsForm({ isAdmin = false }: { isAdmin?: boolea
 										/>
 									</div>
 								))}
-								<Input label="Zoom" placeholder="https://zoom.us/j/..." value={form.zoomUrl} onChange={(e) => set("zoomUrl", e.target.value)} />
+								<Input label="Zoom" placeholder="https://zoom.us/j/...?pwd=… o ?passcode=…" title="Con ?pwd= entra sin pedir el código. Si Zoom no deja ponerlo en el enlace, agrega ?passcode=CÓDIGO: al tocar el botón se copia para solo pegarlo." value={form.zoomUrl} onChange={(e) => set("zoomUrl", e.target.value)} />
 							</div>
 							<p className="mt-3 text-xs text-ink-soft">
 								Los botones aparecen al final de Mi Panel solo si hay un enlace configurado; abren en otra pestaña.

@@ -120,14 +120,17 @@ export function PreachingModule() {
 	const [dayModal, setDayModal] = useState<string | null>(null);
 	// Tipos de territorio cuyo mapa puede abrir quien consulta, y el mapa abierto.
 	const [mapKinds, setMapKinds] = useState<TerritoryKind[]>([]);
+	// Congregación → Configuración → «Enviar avisos de predicación»: apagado, sin botón de reenviar ni «Avisado/Sin avisar».
+	const [notificationsEnabled, setNotificationsEnabled] = useState(true);
 	const [mapFor, setMapFor] = useState<string | null>(null);
 
 	const load = useCallback(async () => {
 		const response = await fetch("/api/preaching");
 		if (response.ok) {
-			const body = (await response.json()) as { items: SessionRow[]; mapKinds?: TerritoryKind[] };
+			const body = (await response.json()) as { items: SessionRow[]; mapKinds?: TerritoryKind[]; notificationsEnabled?: boolean };
 			setSessions(body.items);
 			setMapKinds(body.mapKinds ?? []);
+			setNotificationsEnabled(body.notificationsEnabled ?? true);
 		}
 		setLoading(false);
 	}, []);
@@ -171,12 +174,14 @@ export function PreachingModule() {
 						onClick={() => setMapFor(t.id)}
 					/>
 				))}
-				<IconButton
-					label="Reenviar aviso"
-					icon={Send}
-					disabled={busy}
-					onClick={() => run(s.id, () => fetch(`/api/preaching/${s.id}`, { method: "POST" }), "Aviso reenviado.")}
-				/>
+				{notificationsEnabled && (
+					<IconButton
+						label="Reenviar aviso"
+						icon={Send}
+						disabled={busy}
+						onClick={() => run(s.id, () => fetch(`/api/preaching/${s.id}`, { method: "POST" }), "Aviso reenviado.")}
+					/>
+				)}
 				<IconButton
 					label="Editar"
 					icon={Pencil}
@@ -239,7 +244,7 @@ export function PreachingModule() {
 							</div>
 							<SessionBody s={s} />
 							<div className="mt-1 flex items-center justify-end">
-								<span className="mr-auto text-xs text-ink-soft">{s.notifiedAt ? `Avisado ${formatShortDate(s.notifiedAt)}` : "Sin avisar"}</span>
+								<span className="mr-auto text-xs text-ink-soft">{notificationsEnabled ? (s.notifiedAt ? `Avisado ${formatShortDate(s.notifiedAt)}` : "Sin avisar") : ""}</span>
 								{sessionActions(s)}
 							</div>
 						</div>
@@ -286,10 +291,11 @@ export function PreachingModule() {
 				<SessionForm
 					session={form.session}
 					initialDate={form.date}
+					notificationsEnabled={notificationsEnabled}
 					onClose={() => setForm(null)}
 					onSaved={async () => {
 						setForm(null);
-						setMessage("Guardado. Se generó el aviso y se envió el push.");
+						setMessage(notificationsEnabled ? "Guardado. Se generó el aviso y se envió el push." : "Guardado.");
 						await load();
 					}}
 				/>
@@ -436,7 +442,19 @@ function MonthCalendar({
 	);
 }
 
-function SessionForm({ session, initialDate, onClose, onSaved }: { session: SessionRow | null; initialDate?: string; onClose: () => void; onSaved: () => void }) {
+function SessionForm({
+	session,
+	initialDate,
+	notificationsEnabled,
+	onClose,
+	onSaved,
+}: {
+	session: SessionRow | null;
+	initialDate?: string;
+	notificationsEnabled: boolean;
+	onClose: () => void;
+	onSaved: () => void;
+}) {
 	const [options, setOptions] = useState<Options | null>(null);
 	const [date, setDate] = useState(session?.date ?? initialDate ?? today());
 	const [time, setTime] = useState(session?.time ?? "");
@@ -751,7 +769,9 @@ function SessionForm({ session, initialDate, onClose, onSaved }: { session: Sess
 					</label>
 
 					{error && <p className="text-sm text-red-600">{error}</p>}
-					<p className="text-xs text-ink-soft">Al guardar se genera un aviso en Mi Panel y se envía el push a quienes corresponde.</p>
+					{notificationsEnabled && (
+						<p className="text-xs text-ink-soft">Al guardar se genera un aviso en Mi Panel y se envía el push a quienes corresponde.</p>
+					)}
 					<div className="flex justify-end gap-2">
 						<Button variant="secondary" onClick={onClose}>
 							Cancelar

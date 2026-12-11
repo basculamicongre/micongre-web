@@ -1,4 +1,5 @@
 import { and, eq, gte, inArray, isNotNull, lte } from "drizzle-orm";
+import { preachingNotificationsEnabled } from "@/lib/preaching/notificationsSetting";
 import type { Database } from "@/db/client";
 import {
 	CONGREGATION_ROW_ID,
@@ -177,11 +178,13 @@ export async function collectAssignments(
 		.where(and(gte(outgoingTalks.meetingDate, from), lte(outgoingTalks.meetingDate, to)));
 	for (const t of talks) add(t.userId, t.date, `Discurso en ${t.congregation} — ${t.number}. ${t.title}`);
 
-	// --- Predicación (a toda la congregación, a grupos o a publicadores) ---
-	const preaching = await db
-		.select()
-		.from(preachingSessions)
-		.where(and(gte(preachingSessions.sessionDate, from), lte(preachingSessions.sessionDate, to)));
+	// --- Predicación (a toda la congregación, a grupos o a publicadores); nada si la congregación apagó sus avisos ---
+	const preaching = (await preachingNotificationsEnabled(db))
+		? await db
+				.select()
+				.from(preachingSessions)
+				.where(and(gte(preachingSessions.sessionDate, from), lte(preachingSessions.sessionDate, to)))
+		: [];
 	for (const part of chunked(preaching.map((s) => s.id))) {
 		const [targetRows, territoryRows] = await Promise.all([
 			db.select().from(preachingSessionTargets).where(inArray(preachingSessionTargets.sessionId, part)),

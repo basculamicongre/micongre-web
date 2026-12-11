@@ -96,6 +96,27 @@ export function plannedStarts(plan: TimedItem[], startedAt: number): number[] {
 	});
 }
 
+/**
+ * El cambio después del elemento `i` (hasta que empieza el siguiente), para mostrarlo en el programa: `live` mientras se está en
+ * ese cambio (cuenta desde que terminó `i`), o lo que duró ya hecho; null si aún no termina `i` o es el último.
+ */
+export function changeAfter(run: TimerRun, plan: TimedItem[], i: number, now: number): { live: boolean; ms: number; over: boolean } | null {
+	if (i < 0 || i + 1 >= plan.length) return null;
+	const end = endOf(run, i);
+	if (end == null) return null;
+	const next = startOf(run, i + 1);
+	let live = false;
+	let ms: number;
+	if (next != null) ms = next - end;
+	else {
+		const p = phase(run, plan);
+		if (p.kind !== "change" || p.next !== i + 1) return null;
+		live = true;
+		ms = now - end;
+	}
+	return { live, ms: Math.max(0, ms), over: ms > CHANGE_MINUTES * MINUTE_MS };
+}
+
 /** Lo que se pasó (ms) del tiempo asignado; 0 si estuvo en tiempo o si no tiene tiempo fijo. */
 export function overtimeMs(item: TimedItem, durationMs: number): number {
 	return item.minutes <= 0 ? 0 : Math.max(0, durationMs - item.minutes * MINUTE_MS);
@@ -191,10 +212,10 @@ export function midweekTimerPlan(d: TimerMidweekDetail, heading: (a: TimerMidwee
 	const living = parts.filter((a) => LIVING_SECTIONS.has(a.sectionType));
 	const cbsList = parts.filter((a) => a.sectionType === "cbs");
 	const cbs = cbsList.find((a) => a.sectionTitle === "Conductor") ?? cbsList[0];
-	const skip = !!d.skipOpeningPrayer;
+	// La oración inicial siempre se hace (la opción de la congregación solo quita a quién se asigna), así que siempre se cuenta.
 	const plan: TimedItem[] = [
 		{ key: "song:opening", title: songTitle(m.openingSongNumber, m.openingSongTitle, false), minutes: SONG_MINUTES, isSong: true },
-		...(skip ? [] : [prayer("prayer:opening")]),
+		prayer("prayer:opening"),
 		{ key: "intro", title: "Palabras de introducción", minutes: 1 },
 		...first.map(timed),
 		{ key: "song:middle", title: songTitle(m.middleSongNumber, m.middleSongTitle, false), minutes: SONG_MINUTES, isSong: true },
@@ -223,9 +244,12 @@ export function weekendTimerPlan(m: TimerWeekendMeeting, co: TimerCoVisit | null
 	const wt: TimedItem = { key: "watchtower", title: "Estudio de La Atalaya", minutes: co ? 30 : 60 };
 	const final: TimedItem | null = co ? { key: "co:final", title: co.finalTalk.title || "Discurso final", minutes: 30 } : null;
 	const closing: TimedItem = { key: "song:closing", title: songTitle(m.closingSongNumber, m.closingSongTitle, false), minutes: SONG_MINUTES, isSong: true };
+	// Palabras del presidente al empezar (después de la oración) y al terminar (antes de la última canción): tiempo libre (0 = sin meta).
+	const intro: TimedItem = { key: "intro", title: "Palabras de introducción", minutes: 0 };
+	const conclusion: TimedItem = { key: "conclusion", title: "Palabras de conclusión", minutes: 0 };
 	const list = m.watchtowerFirst
-		? [wtSong, prayer("prayer:opening"), wt, final, closing, talk, talkSong, prayer("prayer:closing")]
-		: [talkSong, prayer("prayer:opening"), talk, wtSong, wt, final, closing, prayer("prayer:closing")];
+		? [wtSong, prayer("prayer:opening"), intro, wt, final, closing, talk, conclusion, talkSong, prayer("prayer:closing")]
+		: [talkSong, prayer("prayer:opening"), intro, talk, wtSong, wt, final, conclusion, closing, prayer("prayer:closing")];
 	return list.filter((x): x is TimedItem => x != null);
 }
 

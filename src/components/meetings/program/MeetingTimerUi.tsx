@@ -1,19 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronUp, Maximize2, Minimize2, Play, Square, Timer, Undo2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, FastForward, Maximize2, Minimize2, Play, Square, Timer, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { clockOf, clockText, diffText, endOf, overtimeMs, phase, plannedStarts, startOf, timerDisplay } from "@/lib/meetings/timer";
+import { CHANGE_MINUTES, changeAfter, clockOf, clockText, diffText, endOf, overtimeMs, phase, plannedStarts, startOf, timerDisplay } from "@/lib/meetings/timer";
 import { useTimer, type MeetingTimer } from "./useMeetingTimer";
 
 /** Abajo a la derecha, sobre la barra inferior en móvil (igual que `Fab`). */
 export const FLOAT_BOTTOM = "bottom-[calc(72px+env(safe-area-inset-bottom)+20px)] md:bottom-8";
 
 /**
- * Debajo de cada asignación (no de las canciones), solo con el cronómetro andando: a qué hora debe iniciar según el plan y, cuando ya
- * terminó, la diferencia con su tiempo («+1m 15s» en rojo o «-20s» en verde). La que está en curso lleva su etiqueta con el tiempo.
+ * Debajo de cada elemento del programa (partes, canciones y oraciones), solo con el cronómetro andando: a qué hora debe iniciar según
+ * el plan y, cuando ya terminó, la diferencia con su tiempo («+1m 15s» en rojo o «-20s» en verde). El que está en curso lleva su
+ * etiqueta con el tiempo. Debajo, el **cambio** hasta el siguiente (meta de 1 minuto): contando mientras dura y luego lo que duró.
  */
 export function TimerLine({ timerKey, className = "" }: { timerKey: string; className?: string }) {
 	const timer = useTimer();
@@ -21,10 +22,27 @@ export function TimerLine({ timerKey, className = "" }: { timerKey: string; clas
 	if (!run || !timer.active) return null;
 	const plan = timer.plan;
 	const i = plan.findIndex((p) => p.key === timerKey);
-	if (i < 0 || plan[i].isSong) return null;
+	if (i < 0) return null;
 	const item = plan[i];
 	const start = startOf(run, i);
 	const end = endOf(run, i);
+	const change = changeAfter(run, plan, i, timer.now);
+	const changeLine = change && (
+		<p className="mt-1 text-[13px] font-medium text-ink-soft">
+			{change.live ? (
+				<span
+					className={`inline-flex rounded-full px-2.5 py-0.5 font-bold tabular-nums ${change.over ? "bg-red-600 text-white" : "bg-surface-alt text-ink"}`}
+				>
+					Cambio · {clockText(change.ms)} / {CHANGE_MINUTES}:00
+				</span>
+			) : (
+				// El cambio (lo que tomó el presidente entre una parte y otra) va completo: rojo si pasó del minuto, verde si no.
+				<>
+					Cambio <span className={`font-bold tabular-nums ${change.over ? "text-red-600" : "text-emerald-600"}`}>{clockText(change.ms)}</span>
+				</>
+			)}
+		</p>
+	);
 	if (timer.runningKey === timerKey && start != null) {
 		const elapsed = timer.now - start;
 		const over = overtimeMs(item, elapsed) > 0;
@@ -43,27 +61,37 @@ export function TimerLine({ timerKey, className = "" }: { timerKey: string; clas
 	// Ya terminada: cuánto se pasó (+, en rojo) o le sobró (−, en verde) de su tiempo.
 	const diff = start != null && end != null && item.minutes > 0 ? end - start - item.minutes * 60_000 : null;
 	return (
-		<p className={`text-[13px] font-medium text-ink-soft ${className}`}>
-			Inicia {clockOf(planned)}
-			{diff != null && (
-				<span className={`ml-2 font-bold ${diff > 0 ? "text-red-600" : "text-emerald-600"}`}>{diffText(diff)}</span>
-			)}
-		</p>
+		<div className={className}>
+			<p className="text-[13px] font-medium text-ink-soft">
+				Inicia {clockOf(planned)}
+				{diff != null && <span className={`ml-2 font-bold ${diff > 0 ? "text-red-600" : "text-emerald-600"}`}>{diffText(diff)}</span>}
+			</p>
+			{changeLine}
+		</div>
 	);
 }
 
-/** Terminó (⏹) o Empezar (▶): solo el ícono; el nombre queda para lectores de pantalla y el globito. */
-function ActionButton({ stop, onClick, className = "" }: { stop: boolean; onClick: () => void; className?: string }) {
-	const label = stop ? "Terminó" : "Empezar";
+/**
+ * Un solo botón para toda la reunión: «Siguiente» (⏩) cierra lo que corre y, en el cambio, empieza lo que sigue. Negro mientras se
+ * cronometra una parte; en el cambio (el minuto entre una parte y otra) parpadea. En el último elemento es ⏹ (terminar la reunión).
+ */
+function ActionButton({ mode, onClick, className = "" }: { mode: "next" | "change" | "stop"; onClick: () => void; className?: string }) {
+	const label = mode === "stop" ? "Terminar la reunión" : "Siguiente";
+	const tone =
+		mode === "stop"
+			? "bg-red-600 text-white hover:bg-red-700"
+			: mode === "change"
+				? "animate-pulse bg-accent text-accent-ink hover:bg-accent-strong"
+				: "bg-ink text-surface hover:opacity-90";
 	return (
 		<Tooltip content={label}>
 			<button
 				type="button"
 				aria-label={label}
 				onClick={onClick}
-				className={`inline-flex h-11 min-w-[56px] items-center justify-center rounded-full bg-accent px-4 text-accent-ink transition-colors hover:bg-accent-strong ${className}`}
+				className={`inline-flex h-11 min-w-[56px] items-center justify-center rounded-full px-4 transition-colors ${tone} ${className}`}
 			>
-				{stop ? <Square size={20} fill="currentColor" /> : <Play size={22} fill="currentColor" />}
+				{mode === "stop" ? <Square size={20} fill="currentColor" /> : <FastForward size={22} fill="currentColor" />}
 			</button>
 		</Tooltip>
 	);
@@ -87,8 +115,11 @@ function SmallIcon({ label, onClick, children }: { label: string; onClick: () =>
 function MainAction({ timer, className }: { timer: MeetingTimer; className?: string }) {
 	if (!timer.run) return null;
 	const p = phase(timer.run, timer.plan);
-	if (p.kind === "running") return <ActionButton stop onClick={timer.finish} className={className} />;
-	if (p.kind === "change") return <ActionButton stop={false} onClick={timer.begin} className={className} />;
+	if (p.kind === "running") {
+		const last = p.index === timer.plan.length - 1;
+		return <ActionButton mode={last ? "stop" : "next"} onClick={timer.finish} className={className} />;
+	}
+	if (p.kind === "change") return <ActionButton mode="change" onClick={timer.begin} className={className} />;
 	return null;
 }
 
@@ -118,15 +149,42 @@ function ConfirmReset({ open, onClose, onConfirm }: { open: boolean; onClose: ()
 export function MeetingTimerOverlay() {
 	const timer = useTimer();
 	const [confirmReset, setConfirmReset] = useState(false);
+	// El reloj solo abre el cronómetro: la reunión empieza cuando se toca ▶.
+	const [armed, setArmed] = useState(false);
 	if (!timer.active) return null;
 	const run = timer.run;
+	if (!run && armed) {
+		return (
+			<div
+				className={`fixed right-5 z-30 flex items-center gap-1 rounded-full bg-surface py-1.5 pl-4 pr-1 shadow-lg shadow-black/20 ring-1 ring-border md:right-8 print:hidden ${FLOAT_BOTTOM}`}
+			>
+				<span className="mr-2 text-sm font-semibold text-ink">Listo para empezar</span>
+				<Tooltip content="Empezar la reunión">
+					<button
+						type="button"
+						aria-label="Empezar la reunión"
+						onClick={() => {
+							setArmed(false);
+							timer.start();
+						}}
+						className="inline-flex h-11 min-w-[56px] items-center justify-center rounded-full bg-accent px-4 text-accent-ink transition-colors hover:bg-accent-strong"
+					>
+						<Play size={22} fill="currentColor" />
+					</button>
+				</Tooltip>
+				<SmallIcon label="Cerrar" onClick={() => setArmed(false)}>
+					<X size={20} />
+				</SmallIcon>
+			</div>
+		);
+	}
 	if (!run) {
 		return (
-			<Tooltip content="Iniciar el tiempo de la reunión">
+			<Tooltip content="Tiempo de la reunión">
 				<button
 					type="button"
-					aria-label="Iniciar el tiempo de la reunión"
-					onClick={timer.start}
+					aria-label="Tiempo de la reunión"
+					onClick={() => setArmed(true)}
 					className={`fixed right-5 z-30 flex h-14 w-14 items-center justify-center rounded-2xl bg-accent text-accent-ink shadow-lg shadow-black/20 transition-colors hover:bg-accent-strong md:right-8 print:hidden ${FLOAT_BOTTOM}`}
 				>
 					<Timer size={24} />
