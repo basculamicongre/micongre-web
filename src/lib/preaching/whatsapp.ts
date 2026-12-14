@@ -11,6 +11,8 @@ export interface WhatsAppSession {
 	kind: "general" | "public_preaching";
 	territories: { number: string; name: string | null; departure: Departure | null }[];
 	targets: { congregation: boolean; groups: { name: string }[] };
+	/** Notas de la salida (lo que se escribe al programarla): van debajo del territorio. */
+	note?: string | null;
 }
 
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -43,7 +45,8 @@ export function rangeLabel(from: string, to: string, today: string): string {
 
 /**
  * El texto para el grupo de WhatsApp de la congregación (negritas con *…*, cursivas con _…_): título con el rango de fechas de los
- * días que tienen predicación y, por día, la hora, el territorio y el punto de salida elegido. Null si no hay ninguna salida.
+ * días que tienen predicación y, por día, la hora, el territorio, las notas de la salida y el punto de salida elegido. Null si no
+ * hay ninguna salida.
  */
 export function buildWhatsAppMessage(kind: WhatsAppKind, sessions: WhatsAppSession[], today: string): string | null {
 	const list = [...sessions].sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time));
@@ -62,11 +65,16 @@ export function buildWhatsAppMessage(kind: WhatsAppKind, sessions: WhatsAppSessi
 		const who = s.targets.congregation ? null : s.targets.groups.length ? s.targets.groups.map((g) => g.name).join(", ") : null;
 		lines.push(`🕘 ${time12(s.time)}${who ? ` · ${who}` : ""}`);
 		const territories = [...s.territories].sort((x, y) => x.number.localeCompare(y.number, undefined, { numeric: true }));
-		for (const t of territories) {
+		// Las notas, debajo del territorio (con varios territorios, después de todos); cada renglón de la nota en su línea.
+		const note = s.note?.trim() ? s.note.trim().split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => `📝 ${l}`) : [];
+		territories.forEach((t, i) => {
 			const label = t.name?.trim() || `Territorio ${t.number}`;
 			lines.push(`🗺️ ${s.kind === "public_preaching" ? "Predicación pública: " : ""}${label}`);
+			if (territories.length === 1) lines.push(...note);
 			if (t.departure) lines.push(`📍 ${departureText(t.departure)}`);
-		}
+			if (territories.length > 1 && i === territories.length - 1) lines.push(...note);
+		});
+		if (territories.length === 0) lines.push(...note);
 	}
 	return lines.join("\n");
 }
