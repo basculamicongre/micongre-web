@@ -60,4 +60,10 @@ describe("mensaje", () => {
 		);
 		expect(whatsappShareUrl("a b")).toBe("https://api.whatsapp.com/send?text=a%20b");
 	});
+	it("las notas de la salida van debajo del territorio", () => {
+		const text = buildWhatsAppMessage("weekday", [s("2026-11-17", "08:45", { note: "La ronda.\nDe la entrada hacia la base" })], "2026-11-16")!;
+		const lines = text.split("\n");
+		const t = lines.findIndex((l) => l.startsWith("🗺️"));
+		expect(lines.slice(t, t + 4)).toEqual(["🗺️ Colonia Centroamérica", "📝 La ronda.", "📝 De la entrada hacia la base", "📍 Salón del Reino — Calle 5"]);
+	});
 });
