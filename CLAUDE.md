@@ -201,6 +201,8 @@ Privilegio «Ver tiempo de asignaciones» (`meeting_timer`, `migrations/0075`; l
 
 **Asistencia desde Reuniones (Android):** botón flotante (arriba del reloj) para registrar la asistencia de la reunión que se ve, con los contadores de Informes › Asistencia y lo ya registrado precargado. Lo ven admin, el privilegio de registro de asistencia, el **secretario** y los **acomodadores de entrada y de auditorio asignados a esa reunión** (`canRecordAttendanceFor` en `guards.ts`, que también usa `POST /api/attendance`; `GET /api/attendance?meetingType&meetingId` devuelve `canRecord`).
 
+**Pestaña Asistencia de Informes (web y app):** cada mes muestra el promedio y el total por tipo de reunión y el «Total del mes» (los dos tipos juntos; `lib/attendance/summary.ts`, con pruebas); en la lista, el número de cada reunión es el total (salón + Zoom) y, si hubo Zoom, debajo va el desglose.
+
 ### Novedades («¿Qué hay de nuevo?»)
 
 Pantalla que sale al entrar (web: `components/announcements/WhatsNew.tsx` en el layout de `(app)`; Android: `WhatsNewPrompt` en `MainShell`, imagen y Markdown desde la 1.0.2611.0069) con las novedades **publicadas** que le tocan a la persona y que aún no cerró; al tocar «Entendido» (`POST /api/announcements/[id]/seen`, tabla `announcement_views`, `migrations/0089`) no vuelve a salir en ningún dispositivo. Si le tocan varias, salen una tras otra. Niveles (`audience`): `all`, `appointed` (ancianos y siervos ministeriales con nombramiento vigente) y `admins`.

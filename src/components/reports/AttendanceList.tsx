@@ -21,6 +21,7 @@ const MEETING_LABEL = { midweek: "Entre semana", weekend: "Fin de semana" } as c
 
 interface MonthStat {
 	meetings: number;
+	total: number;
 	average: number;
 	averageInPerson: number;
 	averageZoom: number;
@@ -38,7 +39,7 @@ const monthName = (ym: string) => {
 	return name.charAt(0).toUpperCase() + name.slice(1);
 };
 
-/** Un tipo de reunión dentro de un mes: promedio (presencial + Zoom) y de cuántas reuniones sale. */
+/** Un tipo de reunión dentro de un mes: promedio (presencial + Zoom), total del mes y de cuántas reuniones sale. */
 function StatCell({ label, stat }: { label: string; stat: MonthStat | null }) {
 	return (
 		<div className="min-w-0">
@@ -46,6 +47,7 @@ function StatCell({ label, stat }: { label: string; stat: MonthStat | null }) {
 			{stat ? (
 				<>
 					<p className="font-display text-[22px] font-semibold leading-tight text-ink">{num(stat.average)}</p>
+					<p className="text-[13px] font-medium text-ink">Total: {num(stat.total)}</p>
 					<p className="text-[12px] text-ink-soft">
 						{stat.meetings} {stat.meetings === 1 ? "reunión" : "reuniones"}
 						{stat.averageZoom > 0 ? ` · ${num(stat.averageInPerson)} en salón + ${num(stat.averageZoom)} Zoom` : ""}
@@ -162,11 +164,14 @@ export function AttendanceList() {
 
 			{months.length > 0 && (
 				<section>
-					<SectionLabel>Promedio mensual</SectionLabel>
+					<SectionLabel>Promedios y totales por mes</SectionLabel>
 					<List>
 						{[...months].reverse().map((m) => (
 							<div key={m.month} className="px-4 py-3">
-								<p className="mb-2 text-sm font-semibold text-ink">{monthName(m.month)}</p>
+								<div className="mb-2 flex items-baseline justify-between gap-3 text-sm font-semibold text-ink">
+									<p>{monthName(m.month)}</p>
+									<p>Total del mes: {num((m.midweek?.total ?? 0) + (m.weekend?.total ?? 0))}</p>
+								</div>
 								<div className="grid grid-cols-2 gap-4">
 									<StatCell label="Entre semana" stat={m.midweek} />
 									<StatCell label="Fin de semana" stat={m.weekend} />
@@ -175,7 +180,7 @@ export function AttendanceList() {
 						))}
 					</List>
 					<p className="mt-2 px-1 text-xs text-ink-soft">
-						Promedio de presentes en el salón más conectados por Zoom, por reunión, entre las reuniones con asistencia registrada de cada mes
+						Promedio y total de presentes en el salón más conectados por Zoom, de las reuniones con asistencia registrada de cada mes
 						(una reunión cuenta en el mes en que se celebra).
 					</p>
 				</section>
@@ -201,10 +206,14 @@ export function AttendanceList() {
 										<div className="text-base font-semibold text-ink">
 											{MEETING_LABEL[m.meetingType]} · {formatShortDate(m.meetingDate)}
 										</div>
-										{m.zoomCount ? <div className="mt-0.5 text-[13px] text-ink-soft">{m.zoomCount} por Zoom</div> : null}
+										{m.zoomCount ? (
+											<div className="mt-0.5 text-[13px] text-ink-soft">
+												{m.inPersonCount ?? 0} en salón + {m.zoomCount} Zoom
+											</div>
+										) : null}
 									</div>
 									<span className={`font-display text-[22px] font-semibold ${m.inPersonCount === null ? "text-ink-soft" : "text-ink"}`}>
-										{m.inPersonCount ?? "—"}
+										{m.inPersonCount === null ? "—" : m.inPersonCount + (m.zoomCount ?? 0)}
 									</span>
 								</button>
 							);
