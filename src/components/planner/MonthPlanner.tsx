@@ -216,7 +216,7 @@ export function MonthPlanner({ module, initialDate, onClose }: { module: Planner
 	let lastGroup: string | undefined;
 	const body = (
 		<div className="fixed inset-0 z-[70] flex flex-col bg-bg" role="dialog" aria-modal="true" aria-label={`${TITLES[module]}: vista mensual`}>
-			<header className="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-3 py-2 sm:px-5">
+			<header className="flex flex-wrap items-center gap-2 border-b border-border bg-surface px-3 py-2 sm:px-5">
 				<h2 className="mr-1 font-display text-lg font-medium text-ink sm:text-xl">{TITLES[module]}</h2>
 				<div className="flex items-center gap-1 rounded-full bg-surface-alt p-1">
 					<button type="button" onClick={() => changeMonth(-1)} aria-label="Mes anterior" className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-surface">
@@ -250,13 +250,13 @@ export function MonthPlanner({ module, initialDate, onClose }: { module: Planner
 					<table className={`border-separate border-spacing-0 text-sm ${loading ? "opacity-60" : ""}`}>
 						<thead>
 							<tr>
-								<th className="sticky left-0 top-0 z-30 min-w-[11rem] border-b border-r border-line bg-surface px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-ink-soft sm:min-w-[14rem]">
+								<th className="sticky left-0 top-0 z-30 min-w-[11rem] border-b border-r border-border bg-surface px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-ink-soft sm:min-w-[14rem]">
 									Asignación
 								</th>
 								{data.columns.map((col) => (
 									<th
 										key={col.meetingId}
-										className={`sticky top-0 z-20 min-w-[10.5rem] border-b border-line bg-surface px-2 py-2 text-left font-semibold ${col.cancelled ? "text-ink-soft" : "text-ink"}`}
+										className={`sticky top-0 z-20 min-w-[10.5rem] border-b border-border bg-surface px-2 py-2 text-left font-semibold ${col.cancelled ? "text-ink-soft" : "text-ink"}`}
 									>
 										{module === "operational" && (
 											<span className="block text-[11px] font-medium uppercase tracking-wide text-ink-soft">
@@ -284,13 +284,13 @@ export function MonthPlanner({ module, initialDate, onClose }: { module: Planner
 								lastGroup = row.group ?? lastGroup;
 								out.push(
 									<tr key={row.key}>
-										<th scope="row" className="sticky left-0 z-10 border-b border-r border-line bg-surface px-3 py-1.5 text-left font-medium text-ink">
+										<th scope="row" className="sticky left-0 z-10 border-b border-r border-border bg-surface px-3 py-1.5 text-left font-medium text-ink">
 											{row.label}
 										</th>
 										{data.columns.map((col) => {
 											const cell = data.cells[row.key]?.[col.meetingId];
 											return (
-												<td key={col.meetingId} className="border-b border-line px-1.5 py-1 align-top">
+												<td key={col.meetingId} className="border-b border-border px-1.5 py-1 align-top">
 													{cell ? (
 														<CellEditor
 															cell={cell}
@@ -358,7 +358,7 @@ function CellEditor({
 			? "border-accent ring-1 ring-accent"
 			: repeated
 				? "border-amber-500"
-				: "border-line";
+				: "border-border";
 	return (
 		<div title={error ?? (repeated ? "Esta persona ya tiene otra asignación en esta reunión." : (cell.title ?? undefined))}>
 			{cell.title && <span className="block truncate px-1 text-[11px] leading-tight text-ink-soft">{cell.title}</span>}

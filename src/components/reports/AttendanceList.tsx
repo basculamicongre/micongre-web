@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
+import { YearComparisonChart, YearLegend } from "@/components/charts/YearComparisonChart";
 import { Card } from "@/components/ui/Card";
-import { IconButton, List, SectionLabel } from "@/components/ui/Layout";
+import { IconButton, List, SectionLabel, Segmented } from "@/components/ui/Layout";
 import { formatLongDate, formatShortDate } from "@/lib/dateFormat";
 import { addDays, mondayOf, toISODate } from "@/lib/mwb/dates";
+import { compareMonths } from "@/lib/reports/yearComparison";
 import { getCurrentServiceYear } from "@/lib/serviceYear";
 import { AttendanceForm } from "./AttendanceForm";
 
@@ -65,12 +67,13 @@ export function AttendanceList() {
 	const [rows, setRows] = useState<MeetingRow[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [selectedKey, setSelectedKey] = useState<string | null>(null);
-	const [months, setMonths] = useState<MonthSummary[]>([]);
+	const [allMonths, setAllMonths] = useState<MonthSummary[]>([]);
+	const [metric, setMetric] = useState<"average" | "total">("average");
 
-	// Promedios mensuales del año de servicio: cada reunión cuenta en el mes en que se celebra (según el día de reunión).
+	// Promedios y totales mensuales del año de servicio en curso y del anterior (para el gráfico): cada reunión cuenta en el mes en que se celebra (según el día de reunión).
 	async function loadSummary() {
-		const res = await fetch(`/api/attendance/summary?from=${getCurrentServiceYear()}-09-01`, { cache: "no-store" });
-		if (res.ok) setMonths(((await res.json()) as { months: MonthSummary[] }).months);
+		const res = await fetch(`/api/attendance/summary?from=${getCurrentServiceYear() - 1}-09-01`, { cache: "no-store" });
+		if (res.ok) setAllMonths(((await res.json()) as { months: MonthSummary[] }).months);
 	}
 
 	useEffect(() => {
@@ -125,6 +128,8 @@ export function AttendanceList() {
 		load();
 	}, []);
 
+	const serviceYear = getCurrentServiceYear();
+	const months = allMonths.filter((m) => m.month >= `${serviceYear}-09`);
 	const selected = rows.find((m) => keyOf(m) === selectedKey) ?? null;
 	// Lo más reciente primero, como lista de consulta.
 	const listed = [...rows].reverse();
@@ -183,6 +188,30 @@ export function AttendanceList() {
 						Promedio y total de presentes en el salón más conectados por Zoom, de las reuniones con asistencia registrada de cada mes
 						(una reunión cuenta en el mes en que se celebra).
 					</p>
+				</section>
+			)}
+
+			{allMonths.length > 0 && (
+				<section className="flex flex-col gap-3">
+					<SectionLabel>Comparación con el año anterior</SectionLabel>
+					<Segmented<"average" | "total">
+						value={metric}
+						onChange={setMetric}
+						label="Dato"
+						options={[
+							{ value: "average", label: "Promedio" },
+							{ value: "total", label: "Total" },
+						]}
+					/>
+					<YearLegend serviceYear={serviceYear} hasPrevious={allMonths.length > months.length} />
+					{(["midweek", "weekend"] as const).map((type) => (
+						<YearComparisonChart
+							key={type}
+							title={MEETING_LABEL[type]}
+							serviceYear={serviceYear}
+							points={compareMonths(allMonths.map((m) => ({ month: m.month, value: m[type]?.[metric] ?? null })), serviceYear)}
+						/>
+					))}
 				</section>
 			)}
 

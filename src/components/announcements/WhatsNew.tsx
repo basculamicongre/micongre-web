@@ -78,7 +78,7 @@ export function WhatsNew({ preview }: { preview?: WhatsNewItem[] } = {}) {
 					)}
 					<div className="h-4" />
 				</div>
-				<div className="border-t border-line px-6 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+				<div className="border-t border-border px-6 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
 					<Button className="w-full justify-center" onClick={close}>
 						Entendido
 					</Button>
