@@ -5,6 +5,7 @@ import { CONGREGATION_ROW_ID, congregations, meetingAttendance } from "@/db/sche
 import { errorResponse } from "@/lib/api/errors";
 import { summarizeAttendance, type MeetingSchedules } from "@/lib/attendance/summary";
 import { getSession } from "@/lib/auth/session";
+import { assertCanRecordAttendance } from "@/lib/rbac/guards";
 import { addDays, parseISODate, toISODate } from "@/lib/mwb/dates";
 
 // Promedios mensuales de asistencia por tipo de reunión (presencial + Zoom por reunión, entre el número de reuniones del mes).
@@ -13,6 +14,8 @@ export async function GET(request: Request) {
 	try {
 		const session = await getSession();
 		if (!session) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+		// Mismo acceso que la pestaña Asistencia: admin o «Registro de asistencia».
+		assertCanRecordAttendance(session);
 
 		const raw = new URL(request.url).searchParams.get("from");
 		const from = raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : null;

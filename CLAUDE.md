@@ -201,7 +201,7 @@ Privilegio «Ver tiempo de asignaciones» (`meeting_timer`, `migrations/0075`; l
 
 **Asistencia desde Reuniones (Android):** botón flotante (arriba del reloj) para registrar la asistencia de la reunión que se ve, con los contadores de Informes › Asistencia y lo ya registrado precargado. Lo ven admin, el privilegio de registro de asistencia, el **secretario** y los **acomodadores de entrada y de auditorio asignados a esa reunión** (`canRecordAttendanceFor` en `guards.ts`, que también usa `POST /api/attendance`; `GET /api/attendance?meetingType&meetingId` devuelve `canRecord`).
 
-**Pestaña Asistencia de Informes (web y app):** cada mes muestra el promedio y el total por tipo de reunión y el «Total del mes» (los dos tipos juntos; `lib/attendance/summary.ts`, con pruebas); en la lista, el número de cada reunión es el total (salón + Zoom) y, si hubo Zoom, debajo va el desglose.
+**Pestaña Asistencia de Informes (web y app):** cada mes muestra el promedio y el total por tipo de reunión y el «Total del mes» (los dos tipos juntos; `lib/attendance/summary.ts`, con pruebas); en la lista, el número de cada reunión es el total (salón + Zoom) y, si hubo Zoom, debajo va el desglose. El listado y el resumen (`GET /api/attendance`, `/summary`) exigen lo mismo que la pantalla (`assertCanRecordAttendance`); con `meetingType`+`meetingId` la cifra solo se devuelve si `canRecord`.
 
 ### Comparación con el año de servicio anterior (solo web)
 
