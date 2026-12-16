@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db/client";
 import { meetingAttendance } from "@/db/schema";
 import { errorResponse } from "@/lib/api/errors";
-import { canRecordAttendanceFor } from "@/lib/rbac/guards";
+import { assertCanRecordAttendance, canRecordAttendanceFor } from "@/lib/rbac/guards";
 import { RbacError } from "@/lib/rbac/errors";
 import { getSession } from "@/lib/auth/session";
 import { upsertAttendanceSchema } from "@/lib/validation/reports";
@@ -30,8 +30,13 @@ export async function GET(request: Request) {
 				.where(and(eq(meetingAttendance.meetingType, meetingType), eq(meetingAttendance.meetingId, meetingId)))
 				.limit(1);
 			// `canRecord`: si quien consulta puede registrarla (la app muestra el botón de asistencia en la reunión).
-			return NextResponse.json({ item: row ?? null, canRecord: await canRecordAttendanceFor(db, session, meetingType, meetingId) });
+			// La cifra ya registrada solo llega a quien puede registrarla.
+			const canRecord = await canRecordAttendanceFor(db, session, meetingType, meetingId);
+			return NextResponse.json({ item: canRecord ? (row ?? null) : null, canRecord });
 		}
+
+		// El listado es de la pestaña Asistencia: mismo acceso que la pantalla (admin o «Registro de asistencia»).
+		assertCanRecordAttendance(session);
 
 		// ?from=AAAA-MM-DD → toda la asistencia registrada desde esa fecha (p. ej. el año de servicio completo); sin él, las 50 más recientes.
 		const from = searchParams.get("from");

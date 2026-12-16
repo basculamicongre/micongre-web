@@ -124,7 +124,7 @@ export function GroupReportsTable() {
 						<div className="overflow-x-auto rounded-2xl bg-surface">
 							<table className="w-full min-w-[600px] border-collapse">
 								<thead>
-									<tr className="border-b border-line">
+									<tr className="border-b border-border">
 										<th className={THL}>Nombre</th>
 										<th className={TH}>Participó</th>
 										<th className={TH}>Cursos</th>
@@ -136,7 +136,7 @@ export function GroupReportsTable() {
 								</thead>
 								<tbody>
 									{group.items.map((i) => (
-										<tr key={i.userId} className="border-b border-line last:border-0">
+										<tr key={i.userId} className="border-b border-border last:border-0">
 											<td className={TDL}>
 												<span className={i.reportId ? "" : "text-ink-soft"}>{i.fullName}</span>
 												{!i.reportId && <span className="ml-2 text-xs font-semibold text-warn">Falta</span>}
@@ -153,7 +153,7 @@ export function GroupReportsTable() {
 									))}
 								</tbody>
 								<tfoot>
-									<tr className="border-t border-line bg-surface-alt">
+									<tr className="border-t border-border bg-surface-alt">
 										<td className={`${TDL} font-semibold`}>Total</td>
 										<td className={TD}>{group.items.filter((i) => i.reportId && i.participatedInMinistry).length}</td>
 										<td className={`${TD} font-semibold`}>{totalStudies || ""}</td>

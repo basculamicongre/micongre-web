@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
+import { YearComparisonChart, YearLegend } from "@/components/charts/YearComparisonChart";
 import { Card } from "@/components/ui/Card";
-import { IconButton, List, SectionLabel } from "@/components/ui/Layout";
+import { IconButton, List, SectionLabel, Segmented } from "@/components/ui/Layout";
 import { formatLongDate, formatShortDate } from "@/lib/dateFormat";
 import { addDays, mondayOf, toISODate } from "@/lib/mwb/dates";
+import { compareMonths } from "@/lib/reports/yearComparison";
 import { getCurrentServiceYear } from "@/lib/serviceYear";
 import { AttendanceForm } from "./AttendanceForm";
 
@@ -21,6 +23,7 @@ const MEETING_LABEL = { midweek: "Entre semana", weekend: "Fin de semana" } as c
 
 interface MonthStat {
 	meetings: number;
+	total: number;
 	average: number;
 	averageInPerson: number;
 	averageZoom: number;
@@ -38,7 +41,7 @@ const monthName = (ym: string) => {
 	return name.charAt(0).toUpperCase() + name.slice(1);
 };
 
-/** Un tipo de reunión dentro de un mes: promedio (presencial + Zoom) y de cuántas reuniones sale. */
+/** Un tipo de reunión dentro de un mes: promedio (presencial + Zoom), total del mes y de cuántas reuniones sale. */
 function StatCell({ label, stat }: { label: string; stat: MonthStat | null }) {
 	return (
 		<div className="min-w-0">
@@ -46,6 +49,7 @@ function StatCell({ label, stat }: { label: string; stat: MonthStat | null }) {
 			{stat ? (
 				<>
 					<p className="font-display text-[22px] font-semibold leading-tight text-ink">{num(stat.average)}</p>
+					<p className="text-[13px] font-medium text-ink">Total: {num(stat.total)}</p>
 					<p className="text-[12px] text-ink-soft">
 						{stat.meetings} {stat.meetings === 1 ? "reunión" : "reuniones"}
 						{stat.averageZoom > 0 ? ` · ${num(stat.averageInPerson)} en salón + ${num(stat.averageZoom)} Zoom` : ""}
@@ -63,12 +67,13 @@ export function AttendanceList() {
 	const [rows, setRows] = useState<MeetingRow[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [selectedKey, setSelectedKey] = useState<string | null>(null);
-	const [months, setMonths] = useState<MonthSummary[]>([]);
+	const [allMonths, setAllMonths] = useState<MonthSummary[]>([]);
+	const [metric, setMetric] = useState<"average" | "total">("average");
 
-	// Promedios mensuales del año de servicio: cada reunión cuenta en el mes en que se celebra (según el día de reunión).
+	// Promedios y totales mensuales del año de servicio en curso y del anterior (para el gráfico): cada reunión cuenta en el mes en que se celebra (según el día de reunión).
 	async function loadSummary() {
-		const res = await fetch(`/api/attendance/summary?from=${getCurrentServiceYear()}-09-01`, { cache: "no-store" });
-		if (res.ok) setMonths(((await res.json()) as { months: MonthSummary[] }).months);
+		const res = await fetch(`/api/attendance/summary?from=${getCurrentServiceYear() - 1}-09-01`, { cache: "no-store" });
+		if (res.ok) setAllMonths(((await res.json()) as { months: MonthSummary[] }).months);
 	}
 
 	useEffect(() => {
@@ -123,6 +128,8 @@ export function AttendanceList() {
 		load();
 	}, []);
 
+	const serviceYear = getCurrentServiceYear();
+	const months = allMonths.filter((m) => m.month >= `${serviceYear}-09`);
 	const selected = rows.find((m) => keyOf(m) === selectedKey) ?? null;
 	// Lo más reciente primero, como lista de consulta.
 	const listed = [...rows].reverse();
@@ -162,11 +169,14 @@ export function AttendanceList() {
 
 			{months.length > 0 && (
 				<section>
-					<SectionLabel>Promedio mensual</SectionLabel>
+					<SectionLabel>Promedios y totales por mes</SectionLabel>
 					<List>
 						{[...months].reverse().map((m) => (
 							<div key={m.month} className="px-4 py-3">
-								<p className="mb-2 text-sm font-semibold text-ink">{monthName(m.month)}</p>
+								<div className="mb-2 flex items-baseline justify-between gap-3 text-sm font-semibold text-ink">
+									<p>{monthName(m.month)}</p>
+									<p>Total del mes: {num((m.midweek?.total ?? 0) + (m.weekend?.total ?? 0))}</p>
+								</div>
 								<div className="grid grid-cols-2 gap-4">
 									<StatCell label="Entre semana" stat={m.midweek} />
 									<StatCell label="Fin de semana" stat={m.weekend} />
@@ -175,9 +185,33 @@ export function AttendanceList() {
 						))}
 					</List>
 					<p className="mt-2 px-1 text-xs text-ink-soft">
-						Promedio de presentes en el salón más conectados por Zoom, por reunión, entre las reuniones con asistencia registrada de cada mes
+						Promedio y total de presentes en el salón más conectados por Zoom, de las reuniones con asistencia registrada de cada mes
 						(una reunión cuenta en el mes en que se celebra).
 					</p>
+				</section>
+			)}
+
+			{allMonths.length > 0 && (
+				<section className="flex flex-col gap-3">
+					<SectionLabel>Comparación con el año anterior</SectionLabel>
+					<Segmented<"average" | "total">
+						value={metric}
+						onChange={setMetric}
+						label="Dato"
+						options={[
+							{ value: "average", label: "Promedio" },
+							{ value: "total", label: "Total" },
+						]}
+					/>
+					<YearLegend serviceYear={serviceYear} hasPrevious={allMonths.length > months.length} />
+					{(["midweek", "weekend"] as const).map((type) => (
+						<YearComparisonChart
+							key={type}
+							title={MEETING_LABEL[type]}
+							serviceYear={serviceYear}
+							points={compareMonths(allMonths.map((m) => ({ month: m.month, value: m[type]?.[metric] ?? null })), serviceYear)}
+						/>
+					))}
 				</section>
 			)}
 
@@ -201,10 +235,14 @@ export function AttendanceList() {
 										<div className="text-base font-semibold text-ink">
 											{MEETING_LABEL[m.meetingType]} · {formatShortDate(m.meetingDate)}
 										</div>
-										{m.zoomCount ? <div className="mt-0.5 text-[13px] text-ink-soft">{m.zoomCount} por Zoom</div> : null}
+										{m.zoomCount ? (
+											<div className="mt-0.5 text-[13px] text-ink-soft">
+												{m.inPersonCount ?? 0} en salón + {m.zoomCount} Zoom
+											</div>
+										) : null}
 									</div>
 									<span className={`font-display text-[22px] font-semibold ${m.inPersonCount === null ? "text-ink-soft" : "text-ink"}`}>
-										{m.inPersonCount ?? "—"}
+										{m.inPersonCount === null ? "—" : m.inPersonCount + (m.zoomCount ?? 0)}
 									</span>
 								</button>
 							);
