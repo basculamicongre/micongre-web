@@ -13,6 +13,9 @@ import {
 	canTimeMeeting,
 	meetingWhen,
 	midweekTimerPlan,
+	ownMidweekKeys,
+	ownWeekendKeys,
+	personalTimerPlan,
 	weekendTimerPlan,
 	type TimedItem,
 	type TimerCoVisit,
@@ -46,6 +49,8 @@ interface MidweekAssignment extends TimerMidweekAssignment {
 	partNumber: number | null;
 	/** Abre la parte (numerada) en la guía de JW Library. */
 	jwLink?: string | null;
+	mainAssigneeId: string | null;
+	assistantAssigneeId: string | null;
 	mainAssigneeName: string | null;
 	assistantAssigneeName: string | null;
 }
@@ -79,6 +84,8 @@ interface WeekendMeeting {
 	chairmanName: string | null;
 	prayerName: string | null;
 	speakerName: string | null;
+	speakerUserId?: string | null;
+	watchtowerConductorId?: string | null;
 	speakerCongregationName: string | null;
 	talkOutlineNumber: number | null;
 	talkOutlineTitle: string | null;
@@ -232,8 +239,23 @@ export function MeetingsProgram() {
 		return { key: `${loaded.type}:${m.id}`, plan, chairmanUserId: m.chairmanUserId, attendance };
 	}, [loaded]);
 
-	const allowed = !!me && !!derived && canTimeMeeting(me, derived.chairmanUserId);
-	const timer = useMeetingTimer(derived?.key ?? null, derived?.plan ?? [], allowed);
+	// Quien preside, el consejero auxiliar o «Ver tiempo de asignaciones»: toda la reunión. Un anciano o siervo ministerial con
+	// asignación en ella: solo sus partes (cronómetro personal, guardado aparte).
+	const timing = useMemo(() => {
+		if (!me || !derived || !loaded) return null;
+		if (canTimeMeeting(me, derived.chairmanUserId)) return { key: derived.key, plan: derived.plan };
+		if (!me.appointmentTypes.includes("elder") && !me.appointmentTypes.includes("ministerial_servant")) return null;
+		const own =
+			loaded.type === "midweek"
+				? ownMidweekKeys(loaded.detail.assignments, me.id)
+				: loaded.type === "weekend"
+					? // En la visita del superintendente el discurso es de él.
+						ownWeekendKeys(loaded.detail.coVisit ? { ...loaded.detail.meeting, speakerUserId: null } : loaded.detail.meeting, me.id)
+					: null;
+		const plan = own ? personalTimerPlan(derived.plan, own) : [];
+		return plan.length ? { key: `${derived.key}:mine`, plan } : null;
+	}, [me, derived, loaded]);
+	const timer = useMeetingTimer(timing?.key ?? derived?.key ?? null, timing?.plan ?? [], !!timing);
 
 	// Pantalla completa: el cronómetro ocupa lo de debajo de las pestañas, así que se sube al inicio.
 	const fullScreen = timer.mode === "full" && !!timer.run;

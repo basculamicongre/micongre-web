@@ -26,6 +26,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 				meetingDate: weekendMeetings.meetingDate,
 				chairmanUserId: weekendMeetings.chairmanUserId,
 				speakerId: weekendMeetings.speakerId,
+				// El orador local (con cuenta): el cronómetro personal de su discurso.
+				speakerUserId: speakers.userId,
 				talkOutlineId: weekendMeetings.talkOutlineId,
 				watchtowerConductorId: weekendMeetings.watchtowerConductorId,
 				watchtowerReaderId: weekendMeetings.watchtowerReaderId,

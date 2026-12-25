@@ -58,14 +58,20 @@ export function TimerLine({ timerKey, className = "" }: { timerKey: string; clas
 		);
 	}
 	const planned = plannedStarts(plan, run.startedAt)[i];
+	// Personal: sin hora planeada (cada parte empieza cuando la persona toca «Empezar»).
+	const plannedText = Number.isNaN(planned) ? null : `Inicia ${clockOf(planned)}`;
 	// Ya terminada: cuánto se pasó (+, en rojo) o le sobró (−, en verde) de su tiempo.
 	const diff = start != null && end != null && item.minutes > 0 ? end - start - item.minutes * 60_000 : null;
 	return (
 		<div className={className}>
-			<p className="text-[13px] font-medium text-ink-soft">
-				Inicia {clockOf(planned)}
-				{diff != null && <span className={`ml-2 font-bold ${diff > 0 ? "text-red-600" : "text-emerald-600"}`}>{diffText(diff)}</span>}
-			</p>
+			{(plannedText || diff != null) && (
+				<p className="text-[13px] font-medium text-ink-soft">
+					{plannedText}
+					{diff != null && (
+						<span className={`${plannedText ? "ml-2 " : ""}font-bold ${diff > 0 ? "text-red-600" : "text-emerald-600"}`}>{diffText(diff)}</span>
+					)}
+				</p>
+			)}
 			{changeLine}
 		</div>
 	);
@@ -75,8 +81,18 @@ export function TimerLine({ timerKey, className = "" }: { timerKey: string; clas
  * Un solo botón para toda la reunión: «Siguiente» (⏩) cierra lo que corre y, en el cambio, empieza lo que sigue. Negro mientras se
  * cronometra una parte; en el cambio (el minuto entre una parte y otra) parpadea. En el último elemento es ⏹ (terminar la reunión).
  */
-function ActionButton({ mode, onClick, className = "" }: { mode: "next" | "change" | "stop"; onClick: () => void; className?: string }) {
-	const label = mode === "stop" ? "Terminar la reunión" : "Siguiente";
+function ActionButton({
+	mode,
+	onClick,
+	className = "",
+	personal = false,
+}: {
+	mode: "next" | "change" | "stop";
+	onClick: () => void;
+	className?: string;
+	personal?: boolean;
+}) {
+	const label = mode === "stop" ? (personal ? "Terminar" : "Terminar la reunión") : mode === "change" && personal ? "Empezar" : "Siguiente";
 	const tone =
 		mode === "stop"
 			? "bg-red-600 text-white hover:bg-red-700"
@@ -112,14 +128,17 @@ function SmallIcon({ label, onClick, children }: { label: string; onClick: () =>
 	);
 }
 
+/** Cronómetro personal: solo las asignaciones propias. */
+const isPersonal = (timer: MeetingTimer) => !!timer.plan[0]?.solo;
+
 function MainAction({ timer, className }: { timer: MeetingTimer; className?: string }) {
 	if (!timer.run) return null;
 	const p = phase(timer.run, timer.plan);
 	if (p.kind === "running") {
 		const last = p.index === timer.plan.length - 1;
-		return <ActionButton mode={last ? "stop" : "next"} onClick={timer.finish} className={className} />;
+		return <ActionButton mode={last ? "stop" : "next"} onClick={timer.finish} className={className} personal={isPersonal(timer)} />;
 	}
-	if (p.kind === "change") return <ActionButton mode="change" onClick={timer.begin} className={className} />;
+	if (p.kind === "change") return <ActionButton mode="change" onClick={timer.begin} className={className} personal={isPersonal(timer)} />;
 	return null;
 }
 
@@ -153,16 +172,19 @@ export function MeetingTimerOverlay() {
 	const [armed, setArmed] = useState(false);
 	if (!timer.active) return null;
 	const run = timer.run;
+	const personal = isPersonal(timer);
+	const startLabel = personal ? "Empezar mi asignación" : "Empezar la reunión";
+	const clockLabel = personal ? "Tiempo de mi asignación" : "Tiempo de la reunión";
 	if (!run && armed) {
 		return (
 			<div
 				className={`fixed right-5 z-30 flex items-center gap-1 rounded-full bg-surface py-1.5 pl-4 pr-1 shadow-lg shadow-black/20 ring-1 ring-border md:right-8 print:hidden ${FLOAT_BOTTOM}`}
 			>
 				<span className="mr-2 text-sm font-semibold text-ink">Listo para empezar</span>
-				<Tooltip content="Empezar la reunión">
+				<Tooltip content={startLabel}>
 					<button
 						type="button"
-						aria-label="Empezar la reunión"
+						aria-label={startLabel}
 						onClick={() => {
 							setArmed(false);
 							timer.start();
@@ -180,10 +202,10 @@ export function MeetingTimerOverlay() {
 	}
 	if (!run) {
 		return (
-			<Tooltip content="Tiempo de la reunión">
+			<Tooltip content={clockLabel}>
 				<button
 					type="button"
-					aria-label="Tiempo de la reunión"
+					aria-label={clockLabel}
 					onClick={() => setArmed(true)}
 					className={`fixed right-5 z-30 flex h-14 w-14 items-center justify-center rounded-2xl bg-accent text-accent-ink shadow-lg shadow-black/20 transition-colors hover:bg-accent-strong md:right-8 print:hidden ${FLOAT_BOTTOM}`}
 				>
@@ -199,7 +221,7 @@ export function MeetingTimerOverlay() {
 			<div
 				className={`fixed right-5 z-30 flex items-center gap-1 rounded-full bg-surface py-1.5 pl-1.5 pr-1 shadow-lg shadow-black/20 ring-1 ring-border md:right-8 print:hidden ${FLOAT_BOTTOM}`}
 			>
-				{finished ? <span className="px-3 text-sm font-semibold text-ink">Reunión terminada</span> : <MainAction timer={timer} />}
+				{finished ? <span className="px-3 text-sm font-semibold text-ink">{personal ? "Terminado" : "Reunión terminada"}</span> : <MainAction timer={timer} />}
 				<SmallIcon label="Ver el cronómetro" onClick={() => timer.setMode("bar")}>
 					<ChevronUp size={22} />
 				</SmallIcon>

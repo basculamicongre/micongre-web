@@ -9,6 +9,9 @@ import {
 	finish,
 	meetingWhen,
 	midweekTimerPlan,
+	ownMidweekKeys,
+	ownWeekendKeys,
+	personalTimerPlan,
 	overtimeMs,
 	parseRun,
 	phase,
@@ -165,6 +168,43 @@ describe("cronómetro de la reunión", () => {
 		expect(canTimeMeeting(base, "u1")).toBe(true);
 		expect(canTimeMeeting({ ...base, privilegeCodes: ["meeting_timer"] }, null)).toBe(true);
 		expect(canTimeMeeting({ ...base, appointmentTypes: ["auxiliary_counselor"] }, null)).toBe(true);
+	});
+
+	it("cronómetro personal: solo las partes propias, sin cambio entre ellas", () => {
+		const min = 60_000;
+		expect(personalTimerPlan(weekendTimerPlan({}), ownWeekendKeys({ speakerUserId: "u1", watchtowerConductorId: "u2" }, "u1")).map((i) => i.key)).toEqual([
+			"talk",
+		]);
+		expect(ownWeekendKeys({ speakerUserId: null, watchtowerConductorId: null }, "u1").size).toBe(0);
+		const keys = ownMidweekKeys(
+			[
+				{ id: "a", mainAssigneeId: "u1" },
+				{ id: "b", assistantAssigneeId: "u1" },
+				{ id: "c", mainAssigneeId: "u2" },
+			],
+			"u1",
+		);
+		const mine = personalTimerPlan(
+			[
+				{ key: "song:opening", title: "Canción", minutes: 5, isSong: true },
+				{ key: "prayer:opening", title: "Oración", minutes: 2 },
+				{ key: "a", title: "A", minutes: 10 },
+				{ key: "c", title: "C", minutes: 4 },
+				{ key: "b", title: "B", minutes: 5 },
+			],
+			new Set([...keys, "prayer:opening", "song:opening"]),
+		);
+		expect(mine.map((i) => i.key)).toEqual(["a", "b"]);
+		let run = startRun(mine, 0);
+		run = finish(run, mine, 9 * min);
+		// Se espera a «Empezar», sin minuto de cambio ni hora planeada.
+		expect(phase(run, mine)).toEqual({ kind: "change", next: 1 });
+		expect(changeAfter(run, mine, 0, 30 * min)).toBeNull();
+		expect(timerDisplay(run, mine, 30 * min)).toMatchObject({ label: "Sigue", title: "B", over: false });
+		expect(Number.isNaN(plannedStarts(mine, 0)[1])).toBe(true);
+		run = begin(run, mine, 40 * min);
+		run = finish(run, mine, 46 * min);
+		expect(timerDisplay(run, mine, 50 * min)).toMatchObject({ label: "Terminado", clock: "15:00" });
 	});
 
 	it("lee lo guardado solo si es válido", () => {

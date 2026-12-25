@@ -14,6 +14,11 @@ export interface TimedItem {
 	/** Minutos asignados; 0 = sin tiempo fijo (no se juzga si se pasó). */
 	minutes: number;
 	isSong?: boolean;
+	/**
+	 * Cronómetro personal (solo las asignaciones propias): no sigue a la anterior, así que antes de él no hay minuto de cambio ni hora
+	 * planeada; se espera a que la persona toque «Empezar».
+	 */
+	solo?: boolean;
 }
 
 /** Minutos de cambio entre dos asignaciones seguidas. */
@@ -90,6 +95,7 @@ export function undo(run: TimerRun): TimerRun | null {
 export function plannedStarts(plan: TimedItem[], startedAt: number): number[] {
 	let t = startedAt;
 	return plan.map((item, i) => {
+		if (item.solo && i > 0) return NaN;
 		const at = t;
 		t += item.minutes * MINUTE_MS + (hasChange(plan, i) ? CHANGE_MINUTES * MINUTE_MS : 0);
 		return at;
@@ -101,7 +107,7 @@ export function plannedStarts(plan: TimedItem[], startedAt: number): number[] {
  * ese cambio (cuenta desde que terminó `i`), o lo que duró ya hecho; null si aún no termina `i` o es el último.
  */
 export function changeAfter(run: TimerRun, plan: TimedItem[], i: number, now: number): { live: boolean; ms: number; over: boolean } | null {
-	if (i < 0 || i + 1 >= plan.length) return null;
+	if (i < 0 || i + 1 >= plan.length || plan[i + 1].solo) return null;
 	const end = endOf(run, i);
 	if (end == null) return null;
 	const next = startOf(run, i + 1);
@@ -253,6 +259,30 @@ export function weekendTimerPlan(m: TimerWeekendMeeting, co: TimerCoVisit | null
 	return list.filter((x): x is TimedItem => x != null);
 }
 
+/**
+ * Cronómetro personal de un anciano o siervo ministerial con asignación en la reunión: solo sus partes, en el orden del programa y
+ * cada una por su cuenta (sin cambio entre ellas). Las canciones y oraciones no cuentan.
+ */
+export function personalTimerPlan(plan: TimedItem[], ownKeys: ReadonlySet<string>): TimedItem[] {
+	return plan.filter((item) => ownKeys.has(item.key) && !item.isSong && !item.key.startsWith("prayer:")).map((item) => ({ ...item, solo: true }));
+}
+
+/** Las partes de entre semana de la persona (titular o ayudante). */
+export function ownMidweekKeys(
+	assignments: { id: string; mainAssigneeId?: string | null; assistantAssigneeId?: string | null }[],
+	userId: string,
+): Set<string> {
+	return new Set(assignments.filter((a) => a.mainAssigneeId === userId || a.assistantAssigneeId === userId).map((a) => a.id));
+}
+
+/** Fin de semana: el discurso público (orador local) y el estudio de La Atalaya (conductor). */
+export function ownWeekendKeys(m: { speakerUserId?: string | null; watchtowerConductorId?: string | null }, userId: string): Set<string> {
+	const keys = new Set<string>();
+	if (m.speakerUserId === userId) keys.add("talk");
+	if (m.watchtowerConductorId === userId) keys.add("watchtower");
+	return keys;
+}
+
 /** ¿Puede usar el cronómetro de esta reunión? Quien la preside, el consejero auxiliar o quien tenga «Ver tiempo de asignaciones». */
 export function canTimeMeeting(
 	me: { id: string; privilegeCodes: string[]; appointmentTypes: string[] },
@@ -278,11 +308,18 @@ export function timerDisplay(
 		return { label: "Ahora", title: item.title, clock: clockText(elapsed), goal: item.minutes > 0 ? `${item.minutes}:00` : null, over: overtimeMs(item, elapsed) > 0 };
 	}
 	if (p.kind === "change") {
+		const next = plan[p.next];
+		if (next.solo) return { label: "Sigue", title: next.title, clock: clockText(0), goal: next.minutes > 0 ? `${next.minutes}:00` : null, over: false };
 		const since = endOf(run, p.next - 1) ?? now;
 		const elapsed = now - since;
 		return { label: "Cambio · sigue", title: plan[p.next].title, clock: clockText(elapsed), goal: `${CHANGE_MINUTES}:00`, over: elapsed > CHANGE_MINUTES * MINUTE_MS };
 	}
 	const end = endOf(run, plan.length - 1) ?? now;
+	if (plan[0]?.solo) {
+		// Personal: lo que duraron sus partes (sin las esperas entre una y otra).
+		const total = plan.reduce((sum, _, k) => sum + Math.max(0, (endOf(run, k) ?? 0) - (startOf(run, k) ?? endOf(run, k) ?? 0)), 0);
+		return { label: "Terminado", title: plan.length === 1 ? plan[0].title : "Mis asignaciones", clock: clockText(total), goal: null, over: false };
+	}
 	return { label: "Reunión terminada", title: "Duración total", clock: clockText(end - run.startedAt), goal: null, over: false };
 }
 
