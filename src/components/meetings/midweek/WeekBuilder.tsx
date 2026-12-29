@@ -1,7 +1,6 @@
 "use client";
 
-import { mapWithLimit } from "@/lib/http/pool";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { FileText, Plus, Save, Trash2 } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -10,6 +9,7 @@ import { Modal } from "@/components/ui/Modal";
 import { IconButton, List, SectionLabel } from "@/components/ui/Layout";
 import { BrotherSelector } from "@/components/shared/BrotherSelector";
 import { SongSelect } from "@/components/shared/SongSelect";
+import { usePlannerWeek } from "@/components/planner/usePlannerWeek";
 import { AutoAssignButton } from "@/components/assignments/AutoAssignButton";
 import { SendAssignmentsButton } from "@/components/shared/SendAssignmentsButton";
 import { formatLongDate } from "@/lib/dateFormat";
@@ -52,21 +52,25 @@ interface Meeting {
 	notes: string | null;
 }
 
-// Superconjunto de privilegios que puede necesitar esta pantalla — se pide
-// una sola vez en un request batcheado, así una parte de estudiante nueva ya
-// tiene su lista de elegibles lista sin otro round-trip.
-const ALL_PRIVILEGE_IDS = [
-	PRIVILEGE_IDS.MIDWEEK_CHAIRMAN,
-	PRIVILEGE_IDS.TREASURES_TALK,
-	PRIVILEGE_IDS.SPIRITUAL_GEMS,
-	PRIVILEGE_IDS.BIBLE_READING,
-	PRIVILEGE_IDS.STUDENT_ASSIGNMENT,
-	PRIVILEGE_IDS.CHRISTIAN_LIVING,
-	PRIVILEGE_IDS.CONGREGATION_NEEDS,
-	PRIVILEGE_IDS.CBS_CONDUCTOR,
-	PRIVILEGE_IDS.CBS_READER,
-	PRIVILEGE_IDS.CONGREGATION_PRAYER,
-];
+export interface MidweekPlannerData {
+	meetingId: string | null;
+	detail: { meeting: Meeting; assignments: Assignment[]; skipOpeningPrayer?: boolean } & MeetingContext;
+	eligible: Record<string, EligibleUser[]>;
+	/** Tareas operativas ya guardadas de esta reunión (solo para los avisos de doble asignación). */
+	opAssignments: { userId: string; label: string }[];
+}
+
+/** Respuesta de guardar: lo que quedó en la reunión y, por parte (o «meeting»), lo que no se pudo guardar. */
+interface SavedMidweek {
+	meeting: Meeting;
+	assignments: Assignment[];
+	opAssignments: { userId: string; label: string }[];
+	failed: Record<string, { status: number; error: string }>;
+}
+
+type UpdateData = (change: (data: MidweekPlannerData) => MidweekPlannerData) => void;
+
+const GONE = "Esta parte ya no existe; vuelve a elegirla.";
 
 const GROUP_ORDER = ["treasures", "ministry", "living"] as const;
 const REMOVABLE_SECTION_TYPES = ["student_assignment", "living_custom"];
@@ -98,21 +102,25 @@ function headerLabel(row: Assignment): string {
 	return SECTION_LABELS[row.sectionType] ?? row.sectionType;
 }
 
+/** Una reunión abierta por su enlace. En la vista semanal los datos los trae MidweekList. */
 export function WeekBuilder({ meetingId }: { meetingId: string }) {
-	const [savedMeeting, setSavedMeeting] = useState<Meeting | null>(null);
+	const { data, failed, update, reload } = usePlannerWeek<MidweekPlannerData>(`module=midweek&meetingId=${encodeURIComponent(meetingId)}`);
+	if (failed) return <p className="text-sm text-warn">No se pudo cargar. Revisa la conexión y recarga la página.</p>;
+	if (!data?.meetingId) return <PageLoader />;
+	return <WeekEditor key={data.meetingId} data={data} onData={update} onReload={reload} />;
+}
+
+export function WeekEditor({ data, onData, onReload }: { data: MidweekPlannerData; onData: UpdateData; onReload: (keep?: boolean) => void }) {
+	const { meeting: savedMeeting, assignments: savedAssignments, skipOpeningPrayer } = data.detail;
+	const { eligible: eligibleByPrivilege, opAssignments } = data;
+	const meetingId = savedMeeting.id;
 	// Evento de esa semana (cancela o mueve la reunión) y visita del superintendente.
-	const [ctx, setCtx] = useState<MeetingContext>({});
-	const [skipOpeningPrayer, setSkipOpeningPrayer] = useState(false);
-	const [savedAssignments, setSavedAssignments] = useState<Assignment[]>([]);
+	const ctx: MeetingContext = data.detail;
 	// Cambios sin guardar: se envían todos juntos con el botón "Guardar".
 	const [meetingDraft, setMeetingDraft] = useState<Partial<Meeting>>({});
 	const [assignmentDrafts, setAssignmentDrafts] = useState<Record<string, Record<string, unknown>>>({});
 	const [saving, setSaving] = useState(false);
 	const [sendMessage, setSendMessage] = useState<string | null>(null);
-	// Tareas operativas ya guardadas de esta reunión (solo para los avisos de doble asignación).
-	const [opAssignments, setOpAssignments] = useState<{ userId: string; label: string }[]>([]);
-	const [eligibleByPrivilege, setEligibleByPrivilege] = useState<Record<string, EligibleUser[]>>({});
-	const [loading, setLoading] = useState(true);
 	const [rowError, setRowError] = useState<Record<string, string>>({});
 	const [editingTitleId, setEditingTitleId] = useState<string | null>(null);
 	const [customModalOpen, setCustomModalOpen] = useState(false);
@@ -120,30 +128,7 @@ export function WeekBuilder({ meetingId }: { meetingId: string }) {
 	const [customDescription, setCustomDescription] = useState("");
 	const [customPosition, setCustomPosition] = useState("");
 
-	const load = useCallback(async () => {
-		setLoading(true);
-		const [detailRes, eligibleRes, opRes] = await Promise.all([
-			fetch(`/api/midweek/${meetingId}`),
-			fetch(`/api/privileges/eligible?privilegeIds=${ALL_PRIVILEGE_IDS.join(",")}`),
-			fetch(`/api/operational/assignments?meetingType=midweek&meetingId=${meetingId}`),
-		]);
-		if (opRes.ok) setOpAssignments(((await opRes.json()) as { items: { userId: string; label: string }[] }).items);
-		if (detailRes.ok) {
-			const body = (await detailRes.json()) as { meeting: Meeting; assignments: Assignment[]; skipOpeningPrayer?: boolean } & MeetingContext;
-			setCtx({ event: body.event, coVisit: body.coVisit, date: body.date, time: body.time });
-			setSkipOpeningPrayer(!!body.skipOpeningPrayer);
-			setSavedMeeting(body.meeting);
-			setSavedAssignments(body.assignments);
-		}
-		if (eligibleRes.ok) {
-			setEligibleByPrivilege(await eligibleRes.json());
-		}
-		setLoading(false);
-	}, [meetingId]);
-
-	useEffect(() => {
-		load();
-	}, [load]);
+	const setAssignments = (assignments: Assignment[]) => onData((d) => ({ ...d, detail: { ...d.detail, assignments } }));
 
 	function patchMeeting(patch: Partial<Meeting>) {
 		setMeetingDraft((d) => ({ ...d, ...patch }));
@@ -168,90 +153,88 @@ export function WeekBuilder({ meetingId }: { meetingId: string }) {
 		}
 	}
 
+	/** Guarda todo en una petición. La respuesta trae la reunión como quedó: la pantalla se actualiza con eso, sin volver a cargar. */
 	async function handleSave() {
 		setSaving(true);
-		const failed: Record<string, string> = {};
-		const remaining: Record<string, Record<string, unknown>> = {};
-		let meetingFailed = false;
+		setSendMessage(null);
+		const sentMeeting = meetingDraft;
+		const sent = assignmentDrafts;
+		let failedAll: string | null = null;
+		let saved: SavedMidweek | null = null;
+		try {
+			const response = await fetch(`/api/midweek/${meetingId}/assignments`, {
+				method: "PATCH",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ meeting: sentMeeting, assignments: sent }),
+			});
+			const body = (await response.json().catch(() => null)) as (SavedMidweek & { error?: string }) | null;
+			if (response.ok && body) saved = body;
+			else failedAll = response.status === 403 && body?.error ? body.error : "No se pudo guardar.";
+		} catch {
+			failedAll = "Sin conexión: no se guardó.";
+		}
 
-		// La reunión y cada parte se guardan en paralelo (hasta 6 a la vez): mucho más rápido que una tras otra.
-		const meetingSave =
-			Object.keys(meetingDraft).length > 0
-				? fetch(`/api/midweek/${meetingId}`, {
-						method: "PATCH",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify(meetingDraft),
-					})
-						.then((r) => !r.ok)
-						.catch(() => true)
-				: Promise.resolve(false);
-
-		const drafts = Object.entries(assignmentDrafts);
-		await mapWithLimit(drafts, 6, async ([assignmentId, patch]) => {
-			if (!savedAssignments.some((a) => a.id === assignmentId)) {
-				failed[assignmentId] = "Esta parte ya no existe; vuelve a elegirla.";
-				return;
-			}
-			try {
-				const response = await fetch(`/api/midweek/${meetingId}/assignments/${assignmentId}`, {
-					method: "PATCH",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify(patch),
-				});
-				if (response.ok) return;
-				const body = (await response.json().catch(() => ({}))) as { error?: string };
-				failed[assignmentId] = body.error ?? "No se pudo guardar.";
-			} catch {
-				failed[assignmentId] = "Sin conexión: no se guardó.";
-			}
-			remaining[assignmentId] = patch;
-		});
-		meetingFailed = await meetingSave;
-
+		const failed = saved?.failed ?? {};
+		const errors: Record<string, string> = {};
+		for (const id of Object.keys(sent)) {
+			const failure = failed[id];
+			if (failedAll) errors[id] = failedAll;
+			else if (failure) errors[id] = failure.status === 404 ? GONE : failure.status === 403 ? failure.error : "No se pudo guardar.";
+		}
+		if (saved) {
+			const { meeting, assignments, opAssignments: tasks } = saved;
+			onData((d) => ({ ...d, opAssignments: tasks, detail: { ...d.detail, meeting: { ...d.detail.meeting, ...meeting }, assignments } }));
+			// Se quita del borrador lo guardado y lo de partes que ya no existen; lo que falló, o se cambió mientras tanto, se conserva.
+			const exists = new Set(assignments.map((a) => a.id));
+			setAssignmentDrafts((d) => Object.fromEntries(Object.entries(d).filter(([id, patch]) => exists.has(id) && (id in failed || patch !== sent[id]))));
+			if (!failed.meeting) setMeetingDraft((d) => (d === sentMeeting ? {} : d));
+		}
+		// Ni los datos de la reunión ni una parte que ya no existe tienen una fila donde mostrar su error.
+		const lost = Object.values(failed).some((f) => f.status === 404);
+		if (failedAll || failed.meeting) setSendMessage(failedAll ?? "No se pudo guardar.");
+		else if (lost) setSendMessage(GONE);
+		setRowError(errors);
 		setSaving(false);
-		setRowError(failed);
-		setAssignmentDrafts(remaining);
-		if (!meetingFailed) setMeetingDraft({});
-		load();
 	}
 
-	async function addStudentPart() {
-		await fetch(`/api/midweek/${meetingId}/assignments`, {
+	/** Agrega o quita una parte; la respuesta trae las partes como quedaron. */
+	async function changeParts(url: string, init: RequestInit): Promise<boolean> {
+		const response = await fetch(url, init).catch(() => null);
+		const body = response?.ok ? ((await response.json().catch(() => null)) as { assignments?: Assignment[] } | null) : null;
+		if (body?.assignments) setAssignments(body.assignments);
+		else onReload(true);
+		return !!response?.ok;
+	}
+
+	const addPart = (part: Record<string, unknown>) =>
+		changeParts(`/api/midweek/${meetingId}/assignments`, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ sectionType: "student_assignment" }),
+			body: JSON.stringify(part),
 		});
-		load();
-	}
+
+	const addStudentPart = () => addPart({ sectionType: "student_assignment" });
 
 	async function addCustomLivingPart() {
-		await fetch(`/api/midweek/${meetingId}/assignments`, {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({
-				sectionType: "living_custom",
-				sectionTitle: customTitle,
-				description: customDescription || null,
-				position: customPosition ? Number(customPosition) : undefined,
-			}),
+		await addPart({
+			sectionType: "living_custom",
+			sectionTitle: customTitle,
+			description: customDescription || null,
+			position: customPosition ? Number(customPosition) : undefined,
 		});
 		setCustomModalOpen(false);
 		setCustomTitle("");
 		setCustomDescription("");
 		setCustomPosition("");
-		load();
 	}
 
 	async function removeAssignment(assignmentId: string) {
-		await fetch(`/api/midweek/${meetingId}/assignments/${assignmentId}`, { method: "DELETE" });
-		load();
+		if (!(await changeParts(`/api/midweek/${meetingId}/assignments/${assignmentId}`, { method: "DELETE" }))) return;
+		setAssignmentDrafts(({ [assignmentId]: _removed, ...rest }) => rest);
 	}
 
 	useUnsavedChanges(Object.keys(meetingDraft).length > 0 || Object.keys(assignmentDrafts).length > 0);
 
-	if (!savedMeeting) {
-		return <PageLoader />;
-	}
 	const meeting: Meeting = { ...savedMeeting, ...meetingDraft };
 	const assignments = savedAssignments.map((a) => ({ ...a, ...assignmentDrafts[a.id] }) as Assignment);
 	const dirty = Object.keys(meetingDraft).length > 0 || Object.keys(assignmentDrafts).length > 0;

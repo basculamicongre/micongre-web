@@ -75,14 +75,31 @@ export async function isTemplateConfigured(db: Database): Promise<boolean> {
 	return !!row?.set;
 }
 
-/** Plantilla vigente de un tipo de reunión. Mientras nadie la haya configurado: un puesto por cada privilegio operativo. */
+/** Plantillas vigentes de los dos tipos de reunión (en paralelo: un solo viaje a la base). Mientras nadie las haya configurado: un
+ * puesto por cada privilegio operativo. */
+export async function loadTemplates(db: Database): Promise<Record<OperationalMeetingType, TemplateSlot[]>> {
+	const [configured, catalog, slots] = await Promise.all([
+		isTemplateConfigured(db),
+		loadOperationalCatalog(db),
+		db
+			.select({
+				meetingType: operationalTemplateSlots.meetingType,
+				privilegeId: operationalTemplateSlots.privilegeId,
+				position: operationalTemplateSlots.position,
+			})
+			.from(operationalTemplateSlots)
+			.orderBy(asc(operationalTemplateSlots.sortOrder)),
+	]);
+	const of = (type: OperationalMeetingType): TemplateSlot[] =>
+		configured
+			? slots.filter((s) => s.meetingType === type).map(({ privilegeId, position }) => ({ privilegeId, position }))
+			: catalog.map((p) => ({ privilegeId: p.id, position: null }));
+	return { midweek: of("midweek"), weekend: of("weekend") };
+}
+
+/** Plantilla vigente de un tipo de reunión. */
 export async function loadTemplate(db: Database, meetingType: OperationalMeetingType): Promise<TemplateSlot[]> {
-	if (!(await isTemplateConfigured(db))) return (await loadOperationalCatalog(db)).map((p) => ({ privilegeId: p.id, position: null }));
-	return db
-		.select({ privilegeId: operationalTemplateSlots.privilegeId, position: operationalTemplateSlots.position })
-		.from(operationalTemplateSlots)
-		.where(eq(operationalTemplateSlots.meetingType, meetingType))
-		.orderBy(asc(operationalTemplateSlots.sortOrder));
+	return (await loadTemplates(db))[meetingType];
 }
 
 /** Ajusta las reuniones indicadas a la plantilla (ver `planSlotSync`). */

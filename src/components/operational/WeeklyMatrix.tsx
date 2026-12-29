@@ -1,17 +1,15 @@
 "use client";
 
-import { mapWithLimit } from "@/lib/http/pool";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus, Save, Send } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { IconButton, List, SectionLabel } from "@/components/ui/Layout";
 import { Input, Select } from "@/components/ui/Input";
 import type { EligibleUser } from "@/lib/rbac/eligibility";
-import { NON_MEETING_OPERATIONAL_IDS, PRIVILEGE_IDS } from "@/lib/rbac/roles";
+import { PRIVILEGE_IDS } from "@/lib/rbac/roles";
 import { TaskCell, type OperationalSlot } from "./TaskCell";
 import { AutoAssignButton } from "@/components/assignments/AutoAssignButton";
-import { PageLoader } from "@/components/ui/Spinner";
 import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 
 // Las tareas se agrupan en 2 bloques: audio y video (consola y Zoom), y
@@ -19,26 +17,57 @@ import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 // micrófonos, plataforma…).
 const AUDIO_VIDEO_PRIVILEGES: string[] = [PRIVILEGE_IDS.AUDIO_CONSOLE, PRIVILEGE_IDS.VIDEO_ZOOM];
 
+/** Respuesta de guardar: cómo quedó la reunión y, por asignación, lo que no se pudo guardar. */
+interface SavedOperational {
+	items: OperationalSlot[];
+	program: { userId: string; label: string }[];
+	failed: Record<string, { status: number; error: string }>;
+}
+
+function failureReason(status: number, error?: string): string {
+	if (status === 404) return "ya no existe; vuelve a elegirla";
+	if (status === 403 && error) return error;
+	return status === 401 ? "la sesión se cerró; vuelve a entrar" : "error del servidor";
+}
+
 interface PrivilegeOption {
 	id: string;
 	name: string;
 }
 
+export interface OperationalPlannerMeeting {
+	id: string;
+	meetingDate: string;
+	items: OperationalSlot[];
+	/** Asignaciones del programa de la reunión, para los avisos de doble asignación. */
+	program: { userId: string; label: string }[];
+}
+
+export interface OperationalPlannerData {
+	midweek: OperationalPlannerMeeting | null;
+	weekend: OperationalPlannerMeeting | null;
+	catalog: PrivilegeOption[];
+	eligible: Record<string, EligibleUser[]>;
+}
+
 export function WeeklyMatrix({
 	meetingType,
-	meetingId,
-	reloadSignal = 0,
+	meeting,
+	catalog,
+	eligibleByPrivilege,
+	onMeeting,
+	onReload,
 }: {
 	meetingType: "midweek" | "weekend";
-	meetingId: string;
-	/** Cambia cuando se guarda la plantilla: hay que volver a leer las asignaciones. */
-	reloadSignal?: number;
+	meeting: OperationalPlannerMeeting;
+	catalog: PrivilegeOption[];
+	eligibleByPrivilege: Record<string, EligibleUser[]>;
+	/** Lo que devolvió el servidor al guardar, agregar o quitar. */
+	onMeeting: (change: Partial<OperationalPlannerMeeting>) => void;
+	onReload: () => void;
 }) {
-	const [slots, setSlots] = useState<OperationalSlot[]>([]);
-	const [catalog, setCatalog] = useState<PrivilegeOption[]>([]);
-	const [eligibleByPrivilege, setEligibleByPrivilege] = useState<Record<string, EligibleUser[]>>({});
-	const [loading, setLoading] = useState(true);
-	const [newPrivilegeId, setNewPrivilegeId] = useState("");
+	const { id: meetingId, items: slots, program } = meeting;
+	const [newPrivilegeId, setNewPrivilegeId] = useState(catalog[0]?.id ?? "");
 	const [newPosition, setNewPosition] = useState("");
 	const [sending, setSending] = useState(false);
 	const [sentMessage, setSentMessage] = useState<string | null>(null);
@@ -46,70 +75,33 @@ export function WeeklyMatrix({
 	const [drafts, setDrafts] = useState<Record<string, string | null>>({});
 	const [saving, setSaving] = useState(false);
 	const [saveError, setSaveError] = useState<string | null>(null);
-	// Asignaciones del programa de la reunión, para los avisos de doble asignación.
-	const [program, setProgram] = useState<{ userId: string; label: string }[]>([]);
 
-	const load = useCallback(async () => {
-		setLoading(true);
-		const [slotsRes, catalogRes, programRes] = await Promise.all([
-			fetch(`/api/operational?meetingType=${meetingType}&meetingId=${meetingId}`),
-			fetch("/api/privileges?category=operational"),
-			fetch(`/api/operational/assignments?meetingType=${meetingType}&meetingId=${meetingId}`),
-		]);
-		if (programRes.ok) {
-			setProgram(((await programRes.json()) as { program: { userId: string; label: string }[] }).program);
-		}
-
-		let loadedSlots: OperationalSlot[] = [];
-		if (slotsRes.ok) {
-			loadedSlots = ((await slotsRes.json()) as { items: OperationalSlot[] }).items;
-			setSlots(loadedSlots);
-			// Lo elegido sin guardar en asignaciones que ya no existen (cambió la plantilla) se quita, avisando.
-			const ids = new Set(loadedSlots.map((s) => s.id));
-			setDrafts((d) => {
-				const gone = Object.keys(d).filter((id) => !ids.has(id));
-				if (gone.length === 0) return d;
-				setSaveError(`Cambió la plantilla: ${gone.length} ${gone.length === 1 ? "asignación elegida ya no existe" : "asignaciones elegidas ya no existen"}; vuelve a elegirlas.`);
-				return Object.fromEntries(Object.entries(d).filter(([id]) => ids.has(id)));
-			});
-		} else {
-			setSaveError("No se pudieron cargar las asignaciones de esta reunión. Recarga la página.");
-		}
-		let loadedCatalog: PrivilegeOption[] = [];
-		if (catalogRes.ok) {
-			// "Tareas operativas" es el privilegio de acceso al módulo, no una
-			// tarea asignable — no tiene sentido ofrecerlo aquí.
-			loadedCatalog = ((await catalogRes.json()) as { items: PrivilegeOption[] }).items.filter(
-				(c) => !NON_MEETING_OPERATIONAL_IDS.includes(c.id),
-			);
-			setCatalog(loadedCatalog);
-			setNewPrivilegeId((current) => current || loadedCatalog[0]?.id || "");
-		}
-
-		const idsToFetch = Array.from(
-			new Set([...loadedSlots.map((s) => s.privilegeId), ...loadedCatalog.map((c) => c.id)]),
-		);
-		if (idsToFetch.length > 0) {
-			const eligibleRes = await fetch(`/api/privileges/eligible?privilegeIds=${idsToFetch.join(",")}`);
-			if (eligibleRes.ok) setEligibleByPrivilege((await eligibleRes.json()) as Record<string, EligibleUser[]>);
-		}
-
-		setLoading(false);
-	}, [meetingType, meetingId]);
-
+	// Lo elegido sin guardar en asignaciones que ya no existen (cambió la plantilla) se quita, avisando.
 	useEffect(() => {
-		load();
-	}, [load, reloadSignal]);
+		const ids = new Set(slots.map((s) => s.id));
+		const gone = Object.keys(drafts).filter((id) => !ids.has(id));
+		if (gone.length === 0) return;
+		setSaveError(`Cambió la plantilla: ${gone.length} ${gone.length === 1 ? "asignación elegida ya no existe" : "asignaciones elegidas ya no existen"}; vuelve a elegirlas.`);
+		setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([id]) => ids.has(id))));
+	}, [slots, drafts]);
+
+	/** Agrega o quita una asignación; la respuesta trae las de la reunión como quedaron. */
+	async function changeSlots(url: string, init: RequestInit): Promise<OperationalSlot[] | null> {
+		const response = await fetch(url, init).catch(() => null);
+		const body = response?.ok ? ((await response.json().catch(() => null)) as { items?: OperationalSlot[] } | null) : null;
+		if (!body?.items) onReload();
+		return body?.items ?? null;
+	}
 
 	async function addTask() {
 		if (!newPrivilegeId) return;
-		await fetch("/api/operational", {
+		const items = await changeSlots("/api/operational", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ meetingType, meetingId, privilegeId: newPrivilegeId, position: newPosition || null }),
 		});
 		setNewPosition("");
-		load();
+		if (items) onMeeting({ items });
 	}
 
 	function assignSlot(slotId: string, userId: string | null) {
@@ -119,48 +111,44 @@ export function WeeklyMatrix({
 	async function saveAll() {
 		setSaving(true);
 		setSaveError(null);
-		const remaining: Record<string, string | null> = {};
-		const failed: string[] = [];
-		// En paralelo (hasta 6 a la vez): mucho más rápido que una tras otra.
-		await mapWithLimit(Object.entries(drafts), 6, async ([slotId, userId]) => {
-			const slot = slots.find((s) => s.id === slotId);
-			const label = slot ? slot.position || slot.privilegeName : "una asignación";
-			if (!slot) {
-				// Ya no existe (cambió la plantilla): no se descarta en silencio, se avisa.
-				failed.push(`${label} (ya no existe; vuelve a elegirla)`);
-				return;
-			}
-			try {
-				const response = await fetch(`/api/operational/${slotId}`, {
-					method: "PATCH",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ assignedUserId: userId }),
-				});
-				if (response.ok) return;
-				const body = (await response.json().catch(() => null)) as { error?: string } | null;
-				const reason =
-					response.status === 404
-						? "ya no existe; vuelve a elegirla"
-						: response.status === 403 && body?.error
-							? body.error
-							: response.status === 401
-								? "la sesión se cerró; vuelve a entrar"
-								: "error del servidor";
-				failed.push(`${label} (${reason})`);
-			} catch {
-				failed.push(`${label} (sin conexión)`);
-			}
-			remaining[slotId] = userId;
+		const sent = drafts;
+		const reasons: Record<string, string> = {};
+		let saved: SavedOperational | null = null;
+		// Todo en una petición; la respuesta trae las asignaciones como quedaron y las que no se pudieron guardar.
+		try {
+			const response = await fetch("/api/operational", {
+				method: "PATCH",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ meetingType, meetingId, assignments: sent }),
+			});
+			const body = (await response.json().catch(() => null)) as (SavedOperational & { error?: string }) | null;
+			if (response.ok && body) {
+				saved = body;
+				for (const [id, failure] of Object.entries(body.failed)) reasons[id] = failureReason(failure.status, failure.error);
+			} else for (const id of Object.keys(sent)) reasons[id] = failureReason(response.status, body?.error);
+		} catch {
+			for (const id of Object.keys(sent)) reasons[id] = "sin conexión";
+		}
+		const failed = Object.entries(reasons).map(([id, reason]) => {
+			const slot = slots.find((s) => s.id === id);
+			return `${slot ? slot.position || slot.privilegeName : "una asignación"} (${reason})`;
 		});
-		setDrafts(remaining);
-		if (failed.length > 0) setSaveError(`No se guardaron: ${failed.join("; ")}. Lo demás sí quedó guardado.`);
+		if (saved) {
+			const { items, program: savedProgram } = saved;
+			const exists = new Set(items.map((s) => s.id));
+			// Lo que falló, o se cambió mientras se guardaba, sigue sin guardar; lo que ya no existe se quita (el aviso lo dice).
+			setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([id, userId]) => exists.has(id) && (id in reasons || userId !== sent[id]))));
+			onMeeting({ items, program: savedProgram });
+		}
+		if (failed.length > 0) setSaveError(`No se guardaron: ${failed.join("; ")}.${saved ? " Lo demás sí quedó guardado." : ""}`);
 		setSaving(false);
-		load();
 	}
 
 	async function removeSlot(slotId: string) {
-		await fetch(`/api/operational/${slotId}`, { method: "DELETE" });
-		load();
+		const items = await changeSlots(`/api/operational/${slotId}`, { method: "DELETE" });
+		if (!items) return;
+		setDrafts(({ [slotId]: _removed, ...rest }) => rest);
+		onMeeting({ items });
 	}
 
 	async function sendReminders() {
@@ -185,8 +173,6 @@ export function WeeklyMatrix({
 	}
 
 	useUnsavedChanges(Object.keys(drafts).length > 0);
-
-	if (loading && slots.length === 0) return <PageLoader />;
 
 	const assignedCount = slots.filter((s) => s.assignedUserId).length;
 	const dirty = Object.keys(drafts).length > 0;

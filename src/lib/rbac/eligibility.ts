@@ -146,7 +146,7 @@ export async function getEligiblePublishers(
 /** Elegibilidad de TODOS los privilegios con una carga única (5 consultas en total), para pantallas que necesitan muchos privilegios
  * a la vez (asignación automática) sin pasar del límite de consultas por invocación. */
 export interface EligibilityContext {
-	privileges: Map<string, PrivilegeConstraints & { id: string; active: boolean }>;
+	privileges: Map<string, typeof privileges.$inferSelect>;
 	/** privilegio → tipos de nombramiento que lo otorgan */
 	rules: Map<string, Set<string>>;
 	/** usuario → tipos de nombramiento vigentes */
@@ -217,6 +217,12 @@ export function eligibleFromContext(
 		if (byAppointment || granted.has(user.id)) rows.push(user);
 	}
 	return applyPrivilegeConstraints(privilege, rows, opts?.asOfDate ?? new Date().toISOString().slice(0, 10));
+}
+
+/** Elegibles de varios privilegios sobre un contexto ya cargado (lo que piden los planificadores), en un orden estable. */
+export function eligibleByPrivilege(ctx: EligibilityContext, privilegeIds: string[]): Record<string, EligibleUser[]> {
+	const byId = (a: EligibleUser, b: EligibleUser) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+	return Object.fromEntries(privilegeIds.map((id) => [id, eligibleFromContext(ctx, id).sort(byId)]));
 }
 
 /** Regla S-38 §7,8,10: el ayudante de una asignación de estudiante debe ser

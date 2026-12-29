@@ -27,6 +27,7 @@ import {
 	type TerritoryMapData,
 } from "./geo";
 import { getBaseMapStyle } from "./mapStyle";
+import { loadMapLibre } from "@/lib/territories/maplibre";
 
 type MapLib = typeof import("maplibre-gl");
 
@@ -128,7 +129,7 @@ export class TerritoryMapController {
 
 	/** Crea el mapa y espera a que cargue su estilo. */
 	static async create(container: HTMLElement, opts: ControllerOptions): Promise<TerritoryMapController> {
-		const [lib, style] = await Promise.all([import("maplibre-gl"), getBaseMapStyle()]);
+		const [lib, style] = await Promise.all([loadMapLibre(), getBaseMapStyle()]);
 		const bounds = boundsOf(opts.data);
 		const map = new lib.Map({
 			container,

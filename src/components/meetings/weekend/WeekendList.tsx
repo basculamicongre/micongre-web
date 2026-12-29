@@ -1,49 +1,27 @@
 "use client";
 
-import { useCallback, useEffect, useState, useRef } from "react";
+import { useState } from "react";
 import { Download } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { IconButton, PageHeader } from "@/components/ui/Layout";
 import { ExportButton } from "@/components/export/ExportButton";
-import { WeekendDetail } from "./WeekendDetail";
+import { WeekendEditor, type WeekendPlannerData } from "./WeekendDetail";
+import { PageLoader } from "@/components/ui/Spinner";
+import { nextWeek, usePlannerWeek, weekQuery } from "@/components/planner/usePlannerWeek";
 import { MonthPlannerButton } from "@/components/planner/MonthPlanner";
 import { OutgoingTalksList } from "./OutgoingTalksList";
 import { WeekNav, useStoredWeek } from "@/components/shared/WeekNav";
-import { addDays, mondayOf, toISODate } from "@/lib/mwb/dates";
-
-interface MeetingRow {
-	id: string;
-}
+import { addDays, toISODate } from "@/lib/mwb/dates";
 
 export function WeekendList({ tabs }: { tabs: React.ReactNode }) {
 	const [weekStart, setWeekStart] = useStoredWeek("weekend");
 	// Sube al cerrar la vista mensual: la semana se vuelve a leer con lo que se guardó allí.
 	const [monthVersion, setMonthVersion] = useState(0);
-	const [rows, setRows] = useState<MeetingRow[]>([]);
-	const [loading, setLoading] = useState(true);
+	const { data, failed, update, reload } = usePlannerWeek<WeekendPlannerData>(weekQuery("weekend", weekStart), weekQuery("weekend", nextWeek(weekStart)));
 	const [generating, setGenerating] = useState(false);
 	const [generateError, setGenerateError] = useState(false);
 
 	const weekEnd = toISODate(addDays(new Date(`${weekStart}T00:00:00Z`), 6));
-
-	// Cada carga lleva un número: si mientras tanto se pidió otra semana, la respuesta vieja se descarta.
-	const loadSeq = useRef(0);
-	const load = useCallback(async () => {
-		const seq = ++loadSeq.current;
-		setLoading(true);
-		const response = await fetch(`/api/weekend?from=${weekStart}&to=${weekEnd}`);
-		if (seq !== loadSeq.current) return;
-		if (response.ok) {
-			const body = (await response.json()) as { items: MeetingRow[] };
-			if (seq !== loadSeq.current) return;
-			setRows(body.items);
-		}
-		setLoading(false);
-	}, [weekStart, weekEnd]);
-
-	useEffect(() => {
-		load();
-	}, [load]);
 
 	// Agrega, sin preguntar, las reuniones de todo el mes que no existan todavía.
 	async function generateMonth() {
@@ -59,7 +37,7 @@ export function WeekendList({ tabs }: { tabs: React.ReactNode }) {
 			setGenerateError(true);
 			return;
 		}
-		load();
+		reload();
 	}
 
 	return (
@@ -82,7 +60,10 @@ export function WeekendList({ tabs }: { tabs: React.ReactNode }) {
 							label="Descargar reporte"
 							title="Reporte de fin de semana"
 						/>
-						<MonthPlannerButton module="weekend" date={weekStart} onClosed={() => setMonthVersion((v) => v + 1)} />
+						<MonthPlannerButton module="weekend" date={weekStart} onClosed={() => {
+							setMonthVersion((v) => v + 1);
+							reload();
+						}} />
 						<IconButton label="Agregar las reuniones del mes" icon={Download} tone="accent" disabled={generating} onClick={generateMonth} />
 					</>
 				}
@@ -91,7 +72,10 @@ export function WeekendList({ tabs }: { tabs: React.ReactNode }) {
 			<WeekNav weekStart={weekStart} onChange={setWeekStart} />
 			{generateError && <p className="text-sm text-red-600">No se pudieron agregar las reuniones del mes.</p>}
 
-			{!loading && rows.length === 0 && (
+			{failed && <p className="text-sm text-warn">No se pudo cargar. Revisa la conexión y recarga la página.</p>}
+			{!failed && !data && <PageLoader />}
+
+			{!failed && data && !data.meetingId && (
 				<Card>
 					<p className="text-sm text-ink-soft">
 						No hay reunión programada para esta semana. Usa el ícono de descarga para agregar las del mes.
@@ -99,7 +83,7 @@ export function WeekendList({ tabs }: { tabs: React.ReactNode }) {
 				</Card>
 			)}
 
-			{!loading && rows[0] && <WeekendDetail key={`${rows[0].id}:${monthVersion}`} meetingId={rows[0].id} />}
+			{!failed && data?.meetingId && <WeekendEditor key={`${data.meetingId}:${monthVersion}`} data={data} onData={update} />}
 
 			<OutgoingTalksList weekStart={weekStart} weekEnd={weekEnd} />
 		</div>

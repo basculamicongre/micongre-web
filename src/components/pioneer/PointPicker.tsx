@@ -7,6 +7,7 @@ import { Crosshair, MapPin } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { getBaseMapStyle } from "@/lib/territories/mapStyle";
+import { loadMapLibre } from "@/lib/territories/maplibre";
 
 export interface Point {
 	latitude: number;
@@ -45,7 +46,7 @@ export function PointPicker({
 		let cancelled = false;
 		(async () => {
 			try {
-				const [lib, style] = await Promise.all([import("maplibre-gl"), getBaseMapStyle()]);
+				const [lib, style] = await Promise.all([loadMapLibre(), getBaseMapStyle()]);
 				if (cancelled || !container.current) return;
 				const start = initial ?? center ?? FALLBACK;
 				map.current = new lib.Map({

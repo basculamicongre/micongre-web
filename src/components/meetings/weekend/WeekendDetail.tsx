@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { Save } from "lucide-react";
 import { SectionBar } from "@/components/meetings/program/SectionIcon";
 import { Card } from "@/components/ui/Card";
@@ -10,6 +10,7 @@ import { BrotherSelector } from "@/components/shared/BrotherSelector";
 import { SendAssignmentsButton } from "@/components/shared/SendAssignmentsButton";
 import { SongSelect, useSongTitles } from "@/components/shared/SongSelect";
 import { CopyMessageButton } from "./CopyMessageButton";
+import { usePlannerWeek } from "@/components/planner/usePlannerWeek";
 import { AutoAssignButton } from "@/components/assignments/AutoAssignButton";
 import { songLabel } from "@/lib/songs/label";
 import { SpeakerPicker, type AssignableSpeaker, type OutlineOption } from "./SpeakerPicker";
@@ -37,62 +38,43 @@ interface Meeting {
 	notes: string | null;
 }
 
-const ALL_PRIVILEGE_IDS = [
-	PRIVILEGE_IDS.WEEKEND_CHAIRMAN,
-	PRIVILEGE_IDS.WATCHTOWER_CONDUCTOR,
-	PRIVILEGE_IDS.WATCHTOWER_READER,
-	PRIVILEGE_IDS.CONGREGATION_PRAYER,
-];
+export interface WeekendPlannerData {
+	meetingId: string | null;
+	detail: { meeting: Meeting } & MeetingContext;
+	eligible: Record<string, EligibleUser[]>;
+	/** Tareas operativas ya guardadas de esta reunión (solo para los avisos de doble asignación). */
+	opAssignments: { userId: string; label: string }[];
+	speakers: AssignableSpeaker[];
+	outlines: OutlineOption[];
+}
 
+/** Una reunión abierta por su enlace. En la vista semanal los datos los trae WeekendList. */
 export function WeekendDetail({ meetingId }: { meetingId: string }) {
+	const { data, failed, update } = usePlannerWeek<WeekendPlannerData>(`module=weekend&meetingId=${encodeURIComponent(meetingId)}`);
+	if (failed) return <p className="text-sm text-warn">No se pudo cargar. Revisa la conexión y recarga la página.</p>;
+	if (!data?.meetingId) return <PageLoader />;
+	return <WeekendEditor key={data.meetingId} data={data} onData={update} />;
+}
+
+export function WeekendEditor({
+	data,
+	onData,
+}: {
+	data: WeekendPlannerData;
+	onData: (change: (data: WeekendPlannerData) => WeekendPlannerData) => void;
+}) {
 	const songTitles = useSongTitles();
-	const [saved, setSaved] = useState<Meeting | null>(null);
+	const { eligible: eligibleByPrivilege, opAssignments, speakers, outlines } = data;
+	const saved = data.detail.meeting;
+	const meetingId = saved.id;
 	// Evento de esa semana (cancela o mueve la reunión) y visita del superintendente.
-	const [ctx, setCtx] = useState<MeetingContext>({});
+	const ctx: MeetingContext = data.detail;
+	const outlinesById = useMemo<Record<string, OutlineOption>>(() => Object.fromEntries(outlines.map((o) => [o.id, o])), [outlines]);
 	// Cambios sin guardar: se envían todos juntos con el botón "Guardar".
 	const [draft, setDraft] = useState<Partial<Meeting>>({});
 	const [saving, setSaving] = useState(false);
 	const [sendMessage, setSendMessage] = useState<string | null>(null);
-	// Tareas operativas ya guardadas de esta reunión (solo para los avisos de doble asignación).
-	const [opAssignments, setOpAssignments] = useState<{ userId: string; label: string }[]>([]);
-	const [eligibleByPrivilege, setEligibleByPrivilege] = useState<Record<string, EligibleUser[]>>({});
-	const [speakers, setSpeakers] = useState<AssignableSpeaker[]>([]);
-	const [outlinesById, setOutlinesById] = useState<Record<string, OutlineOption>>({});
-	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
-
-	const load = useCallback(async () => {
-		setLoading(true);
-		const [detailRes, eligibleRes, speakersRes, outlinesRes, opRes] = await Promise.all([
-			fetch(`/api/weekend/${meetingId}`),
-			fetch(`/api/privileges/eligible?privilegeIds=${ALL_PRIVILEGE_IDS.join(",")}`),
-			fetch(`/api/weekend/speakers?forAssignment=true&meetingId=${meetingId}`),
-			fetch(`/api/weekend/outlines`),
-			fetch(`/api/operational/assignments?meetingType=weekend&meetingId=${meetingId}`),
-		]);
-		if (opRes.ok) setOpAssignments(((await opRes.json()) as { items: { userId: string; label: string }[] }).items);
-		if (detailRes.ok) {
-			const body = (await detailRes.json()) as { meeting: Meeting } & MeetingContext;
-			setSaved(body.meeting);
-			setCtx({ event: body.event, coVisit: body.coVisit, date: body.date, time: body.time });
-		}
-		if (eligibleRes.ok) {
-			setEligibleByPrivilege(await eligibleRes.json());
-		}
-		if (speakersRes.ok) {
-			const body = (await speakersRes.json()) as { items: AssignableSpeaker[] };
-			setSpeakers(body.items);
-		}
-		if (outlinesRes.ok) {
-			const body = (await outlinesRes.json()) as { items: OutlineOption[] };
-			setOutlinesById(Object.fromEntries(body.items.map((o) => [o.id, o])));
-		}
-		setLoading(false);
-	}, [meetingId]);
-
-	useEffect(() => {
-		load();
-	}, [load]);
 
 	function patch(patchBody: Partial<Meeting>) {
 		setDraft((d) => ({ ...d, ...patchBody }));
@@ -114,26 +96,26 @@ export function WeekendDetail({ meetingId }: { meetingId: string }) {
 	async function handleSave() {
 		setError(null);
 		setSaving(true);
+		const sent = draft;
 		const response = await fetch(`/api/weekend/${meetingId}`, {
 			method: "PATCH",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify(draft),
-		});
+			body: JSON.stringify(sent),
+		}).catch(() => null);
+		const body = (await response?.json().catch(() => null)) as { error?: string; meeting?: Meeting; speakers?: AssignableSpeaker[] } | null | undefined;
 		setSaving(false);
-		if (!response.ok) {
-			const body = (await response.json().catch(() => ({}))) as { error?: string };
-			setError(body.error ?? "No se pudo guardar.");
+		if (!response?.ok || !body?.meeting) {
+			setError(!response ? "Sin conexión: no se guardó." : (body?.error ?? "No se pudo guardar."));
 			return;
 		}
-		setDraft({});
-		load();
+		// La respuesta trae la reunión como quedó: la pantalla se actualiza con eso, sin volver a cargar.
+		const { meeting: savedNow, speakers: offered } = body;
+		onData((d) => ({ ...d, speakers: offered ?? d.speakers, detail: { ...d.detail, meeting: { ...d.detail.meeting, ...savedNow } } }));
+		setDraft((d) => (d === sent ? {} : d));
 	}
 
 	useUnsavedChanges(Object.keys(draft).length > 0);
 
-	if (!saved) {
-		return <PageLoader />;
-	}
 	const meeting: Meeting = { ...saved, ...draft };
 	const dirty = Object.keys(draft).length > 0;
 

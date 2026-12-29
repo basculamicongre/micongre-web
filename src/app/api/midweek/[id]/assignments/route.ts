@@ -6,7 +6,8 @@ import { errorResponse } from "@/lib/api/errors";
 import { getSession } from "@/lib/auth/session";
 import { assertCanAccessMidweekModule } from "@/lib/rbac/guards";
 import { PRIVILEGE_IDS, SECTION_GROUP_BY_TYPE } from "@/lib/rbac/roles";
-import { createAssignmentSchema } from "@/lib/validation/midweek";
+import { createAssignmentSchema, saveMidweekSchema } from "@/lib/validation/midweek";
+import { readMidweek, saveMidweek } from "@/lib/planner/save";
 
 // Agrega una parte de cantidad variable: "student_assignment" (Seamos
 // mejores maestros, sin siembra automática porque su cantidad cambia cada
@@ -65,7 +66,26 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 			),
 		]);
 
-		return NextResponse.json({ id: inserted[0].id }, { status: 201 });
+		return NextResponse.json({ id: inserted[0].id, assignments: (await readMidweek(db, meetingId)).assignments }, { status: 201 });
+	} catch (error) {
+		return errorResponse(error);
+	}
+}
+
+/** Guarda de una vez los datos de la reunión y todas las partes cambiadas: `{meeting?, assignments: {id: cambios}}`. Lo que no es válido
+ * vuelve en `failed` (id de la parte, o «meeting») y lo demás queda guardado; la respuesta trae la reunión como quedó. */
+export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+	try {
+		const session = await getSession();
+		assertCanAccessMidweekModule(session);
+		const { id: meetingId } = await params;
+
+		const parsed = saveMidweekSchema.safeParse(await request.json().catch(() => null));
+		if (!parsed.success) return NextResponse.json({ error: "invalid_body", details: parsed.error.flatten() }, { status: 400 });
+
+		const result = await saveMidweek(getDb(), meetingId, parsed.data);
+		if (!result.meeting) return NextResponse.json({ error: "not_found" }, { status: 404 });
+		return NextResponse.json(result);
 	} catch (error) {
 		return errorResponse(error);
 	}

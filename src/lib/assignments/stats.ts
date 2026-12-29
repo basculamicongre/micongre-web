@@ -72,11 +72,17 @@ export function windowStart(asOf: string, months = STATS_WINDOW_MONTHS): string 
 }
 
 export async function readMeetingSchedules(db: Database): Promise<MeetingSchedules | null> {
-	const [row] = await db
-		.select({ s: congregations.meetingSchedules })
-		.from(congregations)
-		.where(eq(congregations.id, CONGREGATION_ROW_ID))
-		.limit(1);
+	const [[row], moving] = await Promise.all([
+		db
+			.select({ s: congregations.meetingSchedules })
+			.from(congregations)
+			.where(eq(congregations.id, CONGREGATION_ROW_ID))
+			.limit(1),
+		db
+			.select()
+			.from(congregationEvents)
+			.where(or(eq(congregationEvents.midweekAction, "move"), eq(congregationEvents.weekendAction, "move"))),
+	]);
 	let schedules: MeetingSchedules | null = null;
 	try {
 		schedules = row?.s ? (JSON.parse(row.s) as MeetingSchedules) : null;
@@ -84,10 +90,6 @@ export async function readMeetingSchedules(db: Database): Promise<MeetingSchedul
 		schedules = null;
 	}
 	// Reuniones movidas por un evento (solo esa semana): todo lo que calcula la fecha u hora real las respeta.
-	const moving = await db
-		.select()
-		.from(congregationEvents)
-		.where(or(eq(congregationEvents.midweekAction, "move"), eq(congregationEvents.weekendAction, "move")));
 	if (moving.length === 0) return schedules;
 	return { ...(schedules ?? {}), overrides: buildOverrides(moving) };
 }

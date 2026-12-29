@@ -2,13 +2,14 @@
 // nombres de lugares) en un canvas fuera de pantalla y lo pone de fondo de los dibujos SVG de un reporte.
 import { getBaseMapStyle } from "@/lib/territories/mapStyle";
 import type { ReportBlock, ReportDoc } from "./types";
+import { loadMapLibre } from "@/lib/territories/maplibre";
 
 type Basemap = NonNullable<Extract<ReportBlock, { type: "svg" }>["basemap"]>;
 
 const TIMEOUT_MS = 30_000;
 
 async function renderBasemap(width: number, height: number, view: Basemap): Promise<string | null> {
-	const [maplibre, style] = await Promise.all([import("maplibre-gl"), getBaseMapStyle()]);
+	const [maplibre, style] = await Promise.all([loadMapLibre(), getBaseMapStyle()]);
 	const container = document.createElement("div");
 	container.style.cssText = `position:fixed;left:-100000px;top:0;width:${width}px;height:${height}px`;
 	document.body.appendChild(container);
