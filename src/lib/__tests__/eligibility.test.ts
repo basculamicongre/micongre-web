@@ -49,4 +49,11 @@ describe("partes de estudiante (S-38)", () => {
 		expect(getStudentPartRule("Discurso")).toEqual({ requiresMale: true, hasHelper: false });
 		expect(getStudentPartRule(null)).toEqual({ requiresMale: false, hasHelper: true });
 	});
+	it("«Expliquemos nuestras creencias»: con ayudante si es escenificación, sin él si es discurso", () => {
+		const title = "Expliquemos nuestras creencias";
+		expect(getStudentPartRule(title, "Escenificación. Para ayudar a un familiar… (th lección 2).")).toEqual({ requiresMale: false, hasHelper: true });
+		expect(getStudentPartRule(title, "Discurso. ijwbq artículo 195.")).toEqual({ requiresMale: true, hasHelper: false });
+		expect(getStudentPartRule(title, null)).toEqual({ requiresMale: true, hasHelper: false });
+		expect(getStudentPartRule("Discurso", "Escenificación.")).toEqual({ requiresMale: true, hasHelper: false });
+	});
 });

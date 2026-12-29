@@ -114,7 +114,7 @@ async function collectMidweek(db: Database, columns: PlannerColumn[], skipOpenin
 						: `${sectionLabel(p.sectionType)}${repeated ? ` ${n + 1}` : ""}`;
 			const label = `${base}${p.room === "auxiliary" ? " (sala auxiliar)" : ""}`;
 			const title = p.sectionType === "cbs" || p.sectionType === "prayer" ? null : p.sectionTitle;
-			const rule = p.sectionType === "student_assignment" ? getStudentPartRule(p.sectionTitle) : null;
+			const rule = p.sectionType === "student_assignment" ? getStudentPartRule(p.sectionTitle, p.description) : null;
 			rows.push({ key, label, cell: { target: `a:${p.id}:mainAssigneeId`, privilegeId, value: p.mainAssigneeId, title, maleOnly: rule?.requiresMale } });
 			if (rule?.hasHelper) {
 				rows.push({

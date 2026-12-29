@@ -41,11 +41,13 @@ export async function PATCH(
 		const nextTitle =
 			parsed.data.sectionTitle !== undefined ? parsed.data.sectionTitle : assignment.sectionTitle;
 
+		const nextDescription = parsed.data.description !== undefined ? parsed.data.description : assignment.description;
+
 		// Reglas S-38 por título de parte de estudiante (Empecemos
 		// conversaciones/Hagamos revisitas/¿Qué dirías?/Hagamos discípulos/
 		// Discurso/Expliquemos nuestras creencias) — las demás secciones no
 		// tienen esta noción, `rule` queda null para ellas.
-		const rule = assignment.sectionType === "student_assignment" ? getStudentPartRule(nextTitle) : null;
+		const rule = assignment.sectionType === "student_assignment" ? getStudentPartRule(nextTitle, nextDescription) : null;
 		const update: typeof parsed.data = { ...parsed.data };
 
 		if (rule && !rule.hasHelper) {
