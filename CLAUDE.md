@@ -63,6 +63,8 @@ Other guards in `src/lib/rbac/guards.ts`:
 
 Los esquemas de edición (PATCH) se arman con `patchSchema(createXSchema)` (`lib/validation/patch.ts`), **nunca** con `.partial()`: en zod 4 `.partial()` rellena los `.default()` y un PATCH que no manda un campo lo regresaría a su valor por omisión. Los id se validan con `z.guid()` (formato UUID sin exigir la versión RFC) y el correo con `z.email({ pattern: z.regexes.html5Email })`. Prueba: `__tests__/zod4.test.ts`.
 
+**Partes de estudiante (S-38):** `getStudentPartRule(title, description)` (`lib/rbac/studentParts.ts`) dice si la parte lleva ayudante y si es solo para varones. «Expliquemos nuestras creencias» depende de la descripción de la guía: «Escenificación» → hermano o hermana con ayudante; «Discurso» (o sin descripción) → un varón sin ayudante. Pásale siempre la descripción.
+
 ### Schema quirks worth knowing before touching them
 
 - `operational_schedules` and `meeting_attendance` are **polymorphic**: `meetingType` (`midweek`|`weekend`) + `meetingId`, no real FK, because SQLite/D1 can't FK to one of two tables. Integrity is enforced in application code (`src/lib/collision.ts` resolves the right table per `meetingType`).

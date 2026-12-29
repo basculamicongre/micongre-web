@@ -22,7 +22,7 @@ const STUDENT_PART_RULES: { label: string; pattern: RegExp; rule: StudentPartRul
 	{ label: "Empiece conversaciones", pattern: /conversaci/i, rule: { requiresMale: false, hasHelper: true } }, // S-38 §7
 	{ label: "Haga revisitas", pattern: /revisita/i, rule: { requiresMale: false, hasHelper: true } }, // §8
 	{ label: "Haga discípulos", pattern: /disc[ií]pulos/i, rule: { requiresMale: false, hasHelper: true } }, // §10
-	{ label: "Explique sus creencias", pattern: /creencias/i, rule: { requiresMale: true, hasHelper: false } }, // §11
+	{ label: "Explique sus creencias", pattern: /creencias/i, rule: { requiresMale: true, hasHelper: false } }, // §11 — como discurso; si es escenificación, ver getStudentPartRule
 	{ label: "¿Qué diría?", pattern: /qu[ée]\s+dir/i, rule: { requiresMale: false, hasHelper: false } }, // §9 — no es una parte de estudiante real, sin ayudante
 	{ label: "Discurso", pattern: /^discurso$/i, rule: { requiresMale: true, hasHelper: false } }, // §12 — distinto del "Discurso" de Tesoros de la Biblia
 ];
@@ -31,9 +31,17 @@ const STUDENT_PART_RULES: { label: string; pattern: RegExp; rule: StudentPartRul
 // para no romper el flujo existente de "Agregar parte de estudiante".
 const DEFAULT_RULE: StudentPartRule = { requiresMale: false, hasHelper: true };
 
-export function getStudentPartRule(title: string | null | undefined): StudentPartRule {
+// "Explique sus creencias" se presenta como discurso (un varón, sin ayudante)
+// o como escenificación (hermano o hermana, con ayudante). El título es el
+// mismo: la Guía lo dice al inicio de la descripción.
+const BELIEFS_PATTERN = /creencias/i;
+const DEMONSTRATION_PATTERN = /^\s*escenificaci[oó]n/i;
+const DEMONSTRATION_RULE: StudentPartRule = { requiresMale: false, hasHelper: true };
+
+export function getStudentPartRule(title: string | null | undefined, description?: string | null): StudentPartRule {
 	if (!title) return DEFAULT_RULE;
 	const trimmed = title.trim();
+	if (BELIEFS_PATTERN.test(trimmed) && DEMONSTRATION_PATTERN.test(description ?? "")) return DEMONSTRATION_RULE;
 	return STUDENT_PART_RULES.find((r) => r.pattern.test(trimmed))?.rule ?? DEFAULT_RULE;
 }
 

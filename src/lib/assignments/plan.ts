@@ -89,7 +89,7 @@ async function planMidweek(db: Database, meetingId: string): Promise<Plan> {
 		const label = `${row.partNumber != null ? `${row.partNumber}. ` : ""}${base}${row.room === "auxiliary" ? " (sala auxiliar)" : ""}`;
 		const groupId = SECTION_GROUP_BY_TYPE[row.sectionType];
 		const group = row.sectionType === "prayer" ? "Presidencia" : groupId ? SECTION_GROUP_LABELS[groupId] : undefined;
-		const rule = row.sectionType === "student_assignment" ? getStudentPartRule(row.sectionTitle) : null;
+		const rule = row.sectionType === "student_assignment" ? getStudentPartRule(row.sectionTitle, row.description) : null;
 
 		if (row.mainAssigneeId) already++;
 		else slots.push({ key: `a:${row.id}:main`, label, group, privilegeId, typeKey: midweekTypeKey(row.sectionType, row.sectionTitle), maleOnly: rule?.requiresMale });

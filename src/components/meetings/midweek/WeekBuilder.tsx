@@ -441,7 +441,7 @@ export function WeekBuilder({ meetingId }: { meetingId: string }) {
 
 								const isStudentPart = row.sectionType === "student_assignment";
 								const isRemovable = REMOVABLE_SECTION_TYPES.includes(row.sectionType);
-								const rule = isStudentPart ? getStudentPartRule(row.sectionTitle) : null;
+								const rule = isStudentPart ? getStudentPartRule(row.sectionTitle, row.description) : null;
 								const baseOptions = row.privilegeId ? (eligibleByPrivilege[row.privilegeId] ?? []) : [];
 								const options = rule?.requiresMale ? baseOptions.filter((o) => o.gender === "male") : baseOptions;
 								const showTitleSelect = isStudentPart && (!row.sectionTitle || editingTitleId === row.id);
