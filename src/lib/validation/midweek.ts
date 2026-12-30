@@ -48,3 +48,12 @@ export const updateAssignmentSchema = z.object({
 	description: z.string().optional().nullable(),
 	durationMinutes: z.number().int().positive().optional().nullable(),
 });
+
+/** Guardar toda la reunión de una vez: cada parte se valida por separado, para que una inválida no impida guardar las demás. */
+export const saveMidweekSchema = z.object({
+	meeting: updateMidweekMeetingSchema.optional(),
+	assignments: z
+		.record(z.string(), z.unknown())
+		.default({})
+		.refine((a) => Object.keys(a).length <= 60),
+});

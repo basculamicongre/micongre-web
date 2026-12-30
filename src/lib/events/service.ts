@@ -316,14 +316,20 @@ export interface CoVisitInfo {
 	finalTalk: { title: string | null; song: number | null };
 }
 
+/** Lo que necesita `meetingContext` de una semana (lunes): se puede pedir por adelantado, a la vez que la reunión. */
+export function meetingContextRows(db: Database, week: string) {
+	return Promise.all([eventsBetween(db, week, week), readMeetingSchedules(db)]);
+}
+
 /** El evento que cancela o mueve esta reunión, la visita del superintendente de esa semana y la fecha y hora en que de verdad se celebra. */
 export async function meetingContext(
 	db: Database,
 	storedDate: string,
 	type: MeetingType,
+	preloaded?: { week: string; rows: Awaited<ReturnType<typeof meetingContextRows>> } | null,
 ): Promise<{ event: MeetingEventInfo | null; coVisit: CoVisitInfo | null; date: string; time: string | null }> {
 	const week = meetingWeekOf(storedDate);
-	const [rows, schedules] = await Promise.all([eventsBetween(db, week, week), readMeetingSchedules(db)]);
+	const [rows, schedules] = preloaded?.week === week ? preloaded.rows : await meetingContextRows(db, week);
 	const ev = eventForMeeting(rows, storedDate, type);
 	const fx = ev ? (type === "midweek" ? { action: ev.midweekAction, day: ev.midweekDay, time: ev.midweekTime } : { action: ev.weekendAction, day: ev.weekendDay, time: ev.weekendTime }) : null;
 	const visitEvent = coVisitForWeek(rows, storedDate);

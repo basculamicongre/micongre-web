@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db/client";
 import { operationalSchedules } from "@/db/schema";
 import { errorResponse } from "@/lib/api/errors";
-import { checkOperationalCollisions } from "@/lib/collision";
+import { checkOperationalCollisions, meetingById } from "@/lib/collision";
+import { loadOperationalMeeting } from "@/lib/operational/meeting";
 import { getSession } from "@/lib/auth/session";
 import { assertCanAccessOperationalModule, assertEligibleForAssignment } from "@/lib/rbac/guards";
 import { assignOperationalSlotSchema } from "@/lib/validation/operational";
@@ -48,9 +49,14 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
 		const { id } = await params;
 
 		const db = getDb();
-		await db.delete(operationalSchedules).where(eq(operationalSchedules.id, id));
+		const [removed] = await db
+			.delete(operationalSchedules)
+			.where(eq(operationalSchedules.id, id))
+			.returning({ meetingType: operationalSchedules.meetingType, meetingId: operationalSchedules.meetingId });
+		if (!removed) return NextResponse.json({ ok: true });
 
-		return NextResponse.json({ ok: true });
+		const { items } = await loadOperationalMeeting(db, removed.meetingType, meetingById(removed.meetingType, removed.meetingId));
+		return NextResponse.json({ ok: true, items });
 	} catch (error) {
 		return errorResponse(error);
 	}

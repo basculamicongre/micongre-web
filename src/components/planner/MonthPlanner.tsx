@@ -135,58 +135,62 @@ export function MonthPlanner({ module, initialDate, onClose }: { module: Planner
 		setSaving(true);
 		setMessage(null);
 		const meetingType = new Map(data.columns.map((c) => [c.meetingId, c.meetingType]));
-		// Una petición por reunión (campos de la reunión), por parte o por asignación de acomodadores.
-		const requests = new Map<string, { url: string; body: Record<string, string | null>; keys: string[] }>();
+		// Una petición por reunión con todo lo suyo. `ids`: con qué nombre devuelve el servidor el fallo de cada casilla (parte, puesto o «meeting»).
+		type Values = Record<string, string | null>;
+		const byMeeting = new Map<string, { url: string; body: Record<string, unknown>; ids: Map<string, string> }>();
 		for (const [key, value] of Object.entries(drafts)) {
 			const [meetingId, target] = key.split("|");
-			const parts = target.split(":");
-			let id: string;
-			let url: string;
-			let field: string;
-			if (parts[0] === "o") {
-				id = `o:${parts[1]}`;
-				url = `/api/operational/${parts[1]}`;
-				field = "assignedUserId";
-			} else if (parts[0] === "a") {
-				id = `a:${parts[1]}`;
-				url = `/api/midweek/${meetingId}/assignments/${parts[1]}`;
-				field = parts[2];
-			} else {
-				id = `${parts[0]}:${meetingId}`;
-				url = `/api/${meetingType.get(meetingId) === "weekend" ? "weekend" : "midweek"}/${meetingId}`;
-				field = parts[1];
+			const [kind, id, field] = target.split(":");
+			const type = meetingType.get(meetingId);
+			let req = byMeeting.get(meetingId);
+			if (!req) {
+				req =
+					kind === "o"
+						? { url: "/api/operational", body: { meetingType: type, meetingId, assignments: {} }, ids: new Map() }
+						: type === "weekend"
+							? { url: `/api/weekend/${meetingId}`, body: {}, ids: new Map() }
+							: { url: `/api/midweek/${meetingId}/assignments`, body: { meeting: {}, assignments: {} }, ids: new Map() };
+				byMeeting.set(meetingId, req);
 			}
-			const req = requests.get(id) ?? { url, body: {}, keys: [] };
-			req.body[field] = value;
-			req.keys.push(key);
-			requests.set(id, req);
+			if (kind === "o") {
+				(req.body.assignments as Values)[id] = value;
+				req.ids.set(key, id);
+			} else if (kind === "a") {
+				const parts = req.body.assignments as Record<string, Values>;
+				(parts[id] ??= {})[field] = value;
+				req.ids.set(key, id);
+			} else {
+				((type === "weekend" ? req.body : req.body.meeting) as Values)[id] = value;
+				req.ids.set(key, "meeting");
+			}
 		}
+		const reasonFor = (status: number, error?: string) =>
+			status === 404
+				? "Ya no existe; recarga el mes."
+				: status === 403 && error
+					? error
+					: status === 401
+						? "La sesión se cerró; vuelve a entrar."
+						: "No se pudo guardar.";
 
 		const remaining: Drafts = {};
 		const failed: Record<string, string> = {};
-		await mapWithLimit([...requests.values()], 6, async (req) => {
+		await mapWithLimit([...byMeeting.values()], 6, async (req) => {
 			let reason: string | null = null;
+			let partial: Record<string, { status: number; error: string }> = {};
 			try {
 				const res = await fetch(req.url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req.body) });
-				if (!res.ok) {
-					const body = (await res.json().catch(() => null)) as { error?: string } | null;
-					reason =
-						res.status === 404
-							? "Ya no existe; recarga el mes."
-							: res.status === 403 && body?.error
-								? body.error
-								: res.status === 401
-									? "La sesión se cerró; vuelve a entrar."
-									: "No se pudo guardar.";
-				}
+				const body = (await res.json().catch(() => null)) as { error?: string; failed?: typeof partial } | null;
+				if (!res.ok) reason = reasonFor(res.status, body?.error);
+				else partial = body?.failed ?? {};
 			} catch {
 				reason = "Sin conexión: no se guardó.";
 			}
-			if (reason) {
-				for (const k of req.keys) {
-					remaining[k] = drafts[k];
-					failed[k] = reason;
-				}
+			for (const [key, id] of req.ids) {
+				const why = reason ?? (partial[id] ? reasonFor(partial[id].status, partial[id].error) : null);
+				if (!why) continue;
+				remaining[key] = drafts[key];
+				failed[key] = why;
 			}
 		});
 		setDrafts(remaining);
@@ -274,7 +278,7 @@ export function MonthPlanner({ module, initialDate, onClose }: { module: Planner
 								const out = [];
 								if (row.group && row.group !== lastGroup) {
 									out.push(
-										<tr key={`g:${row.group}`}>
+										<tr key={`g:${row.group}:${row.key}`}>
 											<td colSpan={data.columns.length + 1} className="sticky left-0 bg-bg px-3 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-accent">
 												{row.group}
 											</td>

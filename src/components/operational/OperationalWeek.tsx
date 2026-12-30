@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ExportButton } from "@/components/export/ExportButton";
 import { Card } from "@/components/ui/Card";
 import { PageHeader, SectionLabel, Segmented } from "@/components/ui/Layout";
 import { WeekNav, useStoredWeek } from "@/components/shared/WeekNav";
-import { addDays, mondayOf, toISODate } from "@/lib/mwb/dates";
+import { nextWeek, usePlannerWeek, weekQuery } from "@/components/planner/usePlannerWeek";
+import { PageLoader } from "@/components/ui/Spinner";
 import { OperationalTemplate } from "./OperationalTemplate";
-import { WeeklyMatrix } from "./WeeklyMatrix";
+import { WeeklyMatrix, type OperationalPlannerData } from "./WeeklyMatrix";
 import { MonthPlannerButton } from "@/components/planner/MonthPlanner";
 
 const TABS: { value: "midweek" | "weekend"; label: string }[] = [
@@ -23,44 +24,12 @@ function shortDateEs(iso: string): string {
 		.replace(",", "");
 }
 
-interface MeetingRow {
-	id: string;
-	meetingDate: string;
-	meetingType: "midweek" | "weekend";
-}
-
 export function OperationalWeek() {
 	const [weekStart, setWeekStart] = useStoredWeek("operational");
-	const [rows, setRows] = useState<MeetingRow[]>([]);
-	const [loading, setLoading] = useState(true);
+	const { data, failed, update, reload } = usePlannerWeek<OperationalPlannerData>(weekQuery("operational", weekStart), weekQuery("operational", nextWeek(weekStart)));
 	const [tab, setTab] = useState<"midweek" | "weekend" | "template">("midweek");
-	// Sube cada vez que se guarda la plantilla: los programas abiertos se recargan (sin perder lo elegido sin guardar).
-	const [templateVersion, setTemplateVersion] = useState(0);
-
-	useEffect(() => {
-		async function load() {
-			setLoading(true);
-			const weekEnd = toISODate(addDays(new Date(`${weekStart}T00:00:00Z`), 6));
-			const range = `from=${weekStart}&to=${weekEnd}`;
-			const [midweekRes, weekendRes] = await Promise.all([
-				fetch(`/api/midweek?${range}`),
-				fetch(`/api/weekend?${range}`),
-			]);
-			const merged: MeetingRow[] = [];
-			if (midweekRes.ok) {
-				const body = (await midweekRes.json()) as { items: { id: string; meetingDate: string }[] };
-				merged.push(...body.items.map((m) => ({ id: m.id, meetingDate: m.meetingDate, meetingType: "midweek" as const })));
-			}
-			if (weekendRes.ok) {
-				const body = (await weekendRes.json()) as { items: { id: string; meetingDate: string }[] };
-				merged.push(...body.items.map((m) => ({ id: m.id, meetingDate: m.meetingDate, meetingType: "weekend" as const })));
-			}
-			merged.sort((a, b) => a.meetingDate.localeCompare(b.meetingDate));
-			setRows(merged);
-			setLoading(false);
-		}
-		load();
-	}, [weekStart]);
+	// Al guardar la plantilla o cerrar la vista mensual, los programas abiertos se vuelven a leer sin perder lo elegido sin guardar.
+	const refresh = () => reload(true);
 
 	return (
 		<div className="flex flex-col gap-5">
@@ -68,7 +37,7 @@ export function OperationalWeek() {
 				title="Acomodadores"
 				actions={
 					<>
-					<MonthPlannerButton module="operational" date={weekStart} onClosed={() => setTemplateVersion((v) => v + 1)} />
+					<MonthPlannerButton module="operational" date={weekStart} onClosed={refresh} />
 					<ExportButton
 						kind="operational"
 						params={{ date: weekStart }}
@@ -85,17 +54,27 @@ export function OperationalWeek() {
 
 			<Segmented value={tab} onChange={setTab} options={[...TABS, { value: "template" as const, label: "Plantilla" }]} label="Reunión" />
 
-			{tab === "template" ? <OperationalTemplate onChanged={() => setTemplateVersion((v) => v + 1)} /> : <WeekNav weekStart={weekStart} onChange={setWeekStart} />}
+			{tab === "template" ? <OperationalTemplate onChanged={refresh} /> : <WeekNav weekStart={weekStart} onChange={setWeekStart} />}
 
 			{/* Ambas matrices quedan montadas para no perder lo que se haya elegido sin guardar al cambiar de pestaña. */}
-			{!loading &&
+			{failed && <p className="text-sm text-warn">No se pudo cargar. Revisa la conexión y recarga la página.</p>}
+			{!failed && !data && tab !== "template" && <PageLoader />}
+			{!failed && data &&
 				TABS.map((t) => {
-					const row = rows.find((r) => r.meetingType === t.value);
+					const row = data[t.value];
 					return (
 						<div key={t.value} hidden={tab !== t.value} className={tab !== t.value ? "hidden" : "flex flex-col gap-2"}>
 							{row && <SectionLabel>{`${t.label} · ${shortDateEs(row.meetingDate)}`}</SectionLabel>}
 							{row ? (
-								<WeeklyMatrix key={row.id} meetingType={t.value} meetingId={row.id} reloadSignal={templateVersion} />
+								<WeeklyMatrix
+									key={row.id}
+									meetingType={t.value}
+									meeting={row}
+									catalog={data.catalog}
+									eligibleByPrivilege={data.eligible}
+									onMeeting={(change) => update((d) => ({ ...d, [t.value]: { ...(d[t.value] ?? row), ...change } }))}
+									onReload={refresh}
+								/>
 							) : (
 								<Card>
 									<p className="text-sm text-ink-soft">No hay reunión programada para esta semana.</p>

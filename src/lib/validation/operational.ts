@@ -16,3 +16,10 @@ export const notifyOperationalSchema = z.object({
 	meetingType: z.enum(MEETING_TYPES),
 	meetingId: z.string().min(1),
 });
+
+/** Guardar las asignaciones de una reunión de una vez (puesto → persona); cada una se valida por separado. */
+export const saveOperationalSchema = z.object({
+	meetingType: z.enum(MEETING_TYPES),
+	meetingId: z.string().min(1),
+	assignments: z.record(z.string(), z.unknown()).refine((a) => Object.keys(a).length <= 100),
+});

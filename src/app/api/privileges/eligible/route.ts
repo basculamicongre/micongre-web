@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db/client";
 import { errorResponse } from "@/lib/api/errors";
 import { getSession } from "@/lib/auth/session";
-import { getEligiblePublishers, type EligibleUser } from "@/lib/rbac/eligibility";
+import { eligibleByPrivilege, loadEligibilityContext } from "@/lib/rbac/eligibility";
 import { RbacError } from "@/lib/rbac/errors";
 import { PRIVILEGE_CODES } from "@/lib/rbac/roles";
 
@@ -31,12 +31,8 @@ export async function GET(request: Request) {
 			return NextResponse.json({ error: "missing_privilege_ids" }, { status: 400 });
 		}
 
-		const db = getDb();
-		const entries = await Promise.all(
-			privilegeIds.map(async (id) => [id, await getEligiblePublishers(db, id)] as [string, EligibleUser[]]),
-		);
-
-		return NextResponse.json(Object.fromEntries(entries));
+		// Una sola carga para todos los privilegios pedidos, en vez de ~4 consultas por cada uno.
+		return NextResponse.json(eligibleByPrivilege(await loadEligibilityContext(getDb()), privilegeIds));
 	} catch (error) {
 		return errorResponse(error);
 	}

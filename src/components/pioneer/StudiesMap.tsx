@@ -7,6 +7,7 @@ import { Modal } from "@/components/ui/Modal";
 import { STUDY_STATUS_LABEL, WEEKDAY_LABEL, type StudyStatus } from "@/lib/pioneer/rules";
 import { getBaseMapStyle } from "@/lib/territories/mapStyle";
 import { mapsUrl, type Point } from "./PointPicker";
+import { loadMapLibre } from "@/lib/territories/maplibre";
 
 export interface MapStudy {
 	id: string;
@@ -42,7 +43,7 @@ export function StudiesMap({ studies, center, onClose }: { studies: MapStudy[]; 
 		const markers: Marker[] = [];
 		(async () => {
 			try {
-				const [lib, style] = await Promise.all([import("maplibre-gl"), getBaseMapStyle()]);
+				const [lib, style] = await Promise.all([loadMapLibre(), getBaseMapStyle()]);
 				if (cancelled || !container.current) return;
 				const start = studies[0] ?? center ?? { latitude: 12.1364, longitude: -86.2514 };
 				const m = new lib.Map({
